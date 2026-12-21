@@ -1,0 +1,8 @@
+node_modules/
+dist/*
+!dist/ha-house-control.js
+.DS_Store
+.env*
+*.log
+*.local.*
+coverage/

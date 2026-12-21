@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>House Control · 交互演示</title>
+<style>
+  body {margin:0 auto;padding:clamp(10px,3vw,28px);max-width:760px;background:#131926;color:#ccd4e6;font:14px/1.6 system-ui,sans-serif}
+  ha-house-control {display:block}
+  p {margin:10px 4px} a {color:inherit}
+</style>
+<body>
+<ha-house-control></ha-house-control>
+<script src="./dist/ha-house-control.js"></script>
+<script>
+  document.querySelector('ha-house-control').setConfig({language:'zh-Hans'});
+</script>
+<p>拖动旋转户型，点击房间拉近视角。点击灯具或下方按钮开关灯，拖动滑块调节亮度。</p>
+<p>基于 0xProbability 的 <a href="https://github.com/0xProbabillity/house-control">House Control</a> · <a href="LICENSE">MIT</a></p>
+</body>
+</html>
