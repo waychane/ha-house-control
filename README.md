@@ -1,100 +1,102 @@
 # House Control for Home Assistant
 
-在 Home Assistant 仪表盘上旋转 3D 户型，点击灯具开关灯，或拖动滑块调节亮度。卡片沿用当前 HA 会话，能跟随墙壁开关和自动化更新亮度、色温和颜色。
+**English** · [简体中文](https://github.com/waychane/ha-house-control/blob/main/README.zh-CN.md)
 
-这是 waychane 维护的第三方移植，基于 [0xProbability 的 House Control](https://github.com/0xProbabillity/house-control)。两个项目各自独立维护。
+Control your lights from a 3D floor plan on your Home Assistant dashboard. Drag to rotate the view, tap a lamp to toggle it, or move a slider to dim it. The card uses your existing Home Assistant session and reflects changes in power, brightness, color temperature, and color, including those made by wall switches and automations.
+
+This is an independent port of [House Control by 0xProbability](https://github.com/0xProbabillity/house-control), maintained by waychane.
 
 <!-- ha-marketplace:exclude-start -->
-[![在你的 Home Assistant 中打开 House Control 的 Marketplace 安装页](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=plugin)
+[![Open House Control in your Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=plugin)
 
-Home Assistant 2026.11 及以上版本可点击上方按钮。旧版 HA 已安装 HACS 的用户可用 [HACS 入口](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=plugin)。
+Use the button above for Home Assistant 2026.11 or later. On earlier versions with HACS installed, [open House Control in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=plugin).
 <!-- ha-marketplace:exclude-end -->
 
-<img src="docs/studio.png" width="560" alt="演示公寓的三维户型和六盏灯的控制面板">
+<img src="docs/studio-en.png" width="560" alt="The Studio floor plan with six lighting controls and four lights on">
 
-[查看手机布局](docs/mobile.png) · [上游与许可](NOTICE.md)
+[Mobile view](docs/mobile-en.png) · [Credits and licenses](NOTICE.md)
 
 <!-- ha-marketplace:exclude-start -->
-## 通过 Marketplace 安装
+## Install from the Marketplace
 
-1. [打开 House Control 安装页](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=plugin)，确认自己的 HA 地址。也可以在「设置 → Marketplace → 从链接添加」中粘贴 `https://github.com/waychane/ha-house-control`。
-2. 按提示连接 GitHub，确认添加自定义仓库。如果要求选择类型，请选「仪表盘（Dashboard）」。
-3. 选择 **House Control**，点击「安装」。安装完成后刷新浏览器。使用 YAML 管理仪表盘资源的用户，需要按安装对话框的提示注册资源。
+1. [Open House Control](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=plugin) and confirm your Home Assistant address. You can also go to **Settings → Marketplace → Add from link** and paste `https://github.com/waychane/ha-house-control`.
+2. Connect GitHub if prompted and confirm that you want to add the custom repository. If asked for a type, choose **Dashboard**.
+3. Select **House Control**, choose **Install**, then reload your browser. If you manage dashboard resources in YAML, follow the instructions in the installation dialog to register the resource.
 
-当前通过自定义仓库分发，无需等待目录收录。后续版本可在「设置 → 更新」中查看。[Marketplace 官方说明](https://www.home-assistant.io/integrations/marketplace/#custom-repositories)
+House Control is available as a [custom repository](https://www.home-assistant.io/integrations/marketplace/#custom-repositories). Check **Settings → Updates** for new versions.
 
 <details>
-<summary>离线演示与手动安装</summary>
+<summary>Offline demo and manual installation</summary>
 
-想先体验，可以[下载仓库压缩包](https://github.com/waychane/ha-house-control/archive/refs/heads/main.zip)，解压后用浏览器打开根目录的 `preview.html`。
+To try the card offline, [download the ZIP](https://github.com/waychane/ha-house-control/archive/refs/heads/main.zip), extract it, and open `preview.html` in a browser. The standalone demo uses Simplified Chinese.
 
-如果选择手动安装，请勿同时通过 Marketplace 加载同一张卡片。
+If you install manually, skip the Marketplace installation to avoid loading the card twice.
 
-1. 下载 [ha-house-control.js](https://raw.githubusercontent.com/waychane/ha-house-control/main/dist/ha-house-control.js)，放到 HA 的 `/config/www/ha-house-control.js`。如果是首次创建 `www` 目录，重启 HA 让目录生效。
-2. 在 HA 个人资料中启用高级模式，进入「设置 → 仪表盘 → 右上角菜单 → 资源」，按 [HA 前端资源说明](https://developers.home-assistant.io/docs/frontend/custom-ui/registering-resources/) 添加 `/local/ha-house-control.js?v=0.1.0`，类型选 JavaScript 模块。刷新浏览器。使用 YAML 管理资源时按官方说明注册。
+1. Download [ha-house-control.js](https://raw.githubusercontent.com/waychane/ha-house-control/main/dist/ha-house-control.js) and save it as `/config/www/ha-house-control.js` on your Home Assistant instance. If you just created the `www` directory, restart Home Assistant.
+2. Enable **Advanced mode** in your profile. Under **Settings → Dashboards → ⋮ → Resources**, add `/local/ha-house-control.js?v=0.1.0` as a **JavaScript module** and reload your browser. If you manage resources in YAML, follow the [resource registration guide](https://developers.home-assistant.io/docs/frontend/custom-ui/registering-resources/).
 
 </details>
 <!-- ha-marketplace:exclude-end -->
 
-## 添加到仪表盘
+## Add the card to a dashboard
 
-编辑仪表盘，选择「添加卡片」，搜索 **House Control**。也可以添加手动卡片，填写以下配置。
+Edit your dashboard, choose **Add card**, and search for **House Control**. You can also choose **Manual** and paste this configuration.
 
 ```yaml
 type: custom:ha-house-control
 ```
 
-未绑定设备时，卡片使用原项目的 Studio 示例户型，所有操作仅在当前页面生效。要控制家里的灯，打开卡片的代码编辑器，按下方示例添加绑定。
+With no bindings, the card shows the original Studio demo. Your changes stay on the page. To control real lights, open the card's code editor and add bindings as shown below.
 
-### 绑定自己的灯
+### Connect your lights
 
-在 HA 的「开发者工具 → 状态」里找到实际实体 ID，替换示例右侧的值。保存前确认开关对应的是可以直接操作的照明设备。
+Find your entity IDs under **Developer tools → States**. Replace the values on the right with your own IDs. Before saving, check that each switch controls a light you intend to operate.
 
 ```yaml
 type: custom:ha-house-control
-title: 公寓
-language: zh-Hans
+title: Apartment
+language: en
 bindings:
   main.ceiling: light.example_ceiling
   main.desk: light.example_desk
   hall.ceiling: switch.example_hall
 ```
 
-| 示例灯具 | 户型中的 ID |
+| Studio light | Floor plan ID |
 | --- | --- |
-| 主灯 | `main.ceiling` |
-| 床头灯 | `main.bed` |
-| 书桌灯 | `main.desk` |
-| 书架灯带 | `main.shelf` |
-| 浴室灯 | `bath.ceiling` |
-| 玄关灯 | `hall.ceiling` |
+| Pendant | `main.ceiling` |
+| Bedside | `main.bed` |
+| Desk | `main.desk` |
+| Shelf | `main.shelf` |
+| Bathroom | `bath.ceiling` |
+| Hall | `hall.ceiling` |
 
-- 有任意绑定后，只有绑定过的灯具可控。灯光跟随 HA 状态回报。实体不可用时禁用操作。
-- `light.*` 支持开关，支持调光的灯在打开后显示滑块。`switch.*` 只提供开关。滑块松开后发送亮度。
-- `language` 可省略，跟随 HA 语言。中文使用简体，其他语言使用英文。
-- 不需要在 YAML 中填写地址或令牌。HA 的 `www` 目录可被未经认证的请求访问，请将私人户型和绑定放在仪表盘配置中，避免写入公开 JS 或上传到仓库。
+- Once you add a binding, only mapped fixtures respond to controls. The card waits for Home Assistant to report state changes and disables controls for unavailable entities.
+- Both `light.*` and `switch.*` support on/off commands. Dimmable lights show a slider when on. The card sends the brightness when you release the slider.
+- Omit `language` to follow Home Assistant. The card displays Simplified Chinese for Chinese locales and English for all others.
+- No server address or token is needed in YAML. Home Assistant serves files under `www` without authentication. Keep private floor plans and bindings in your dashboard configuration and out of public JavaScript files and repositories.
 
-### 自定义户型
+### Use your own floor plan
 
-把 [上游户型格式](https://github.com/0xProbabillity/house-control/blob/af1d89cc8f8f1346cf33ea770ed459371ae5e238/docs/floor-plan.md) 中的房间、墙上开口、家具和灯具作为 `plan` 对象放进卡片配置。房间矩形的四个数依次为起点 x、起点 z、宽度、进深，单位为米。
+Add rooms, doors, windows, furniture, and lights under `plan` using the [original floor plan format](https://github.com/0xProbabillity/house-control/blob/af1d89cc8f8f1346cf33ea770ed459371ae5e238/docs/floor-plan.md). Each room's `rect` contains its starting x and z coordinates, width, and depth in meters.
 
 ```yaml
 type: custom:ha-house-control
 plan:
-  name: 书房
+  name: Study
   rooms:
-    - { id: office, name: 书房, rect: [0, 0, 4, 3], floor: walnut }
+    - { id: office, name: Study, rect: [0, 0, 4, 3], floor: walnut }
   lights:
-    - { id: overhead, name: 吊灯, room: office, type: pendant, pos: [2, 1.5], y: 2.1 }
+    - { id: overhead, name: Pendant, room: office, type: pendant, pos: [2, 1.5], y: 2.1 }
 bindings:
   overhead: light.example_office
 ```
 
-原版户型中的设备链接不会自动生效。当前版本只读取 `bindings` 指定的实体，不提供图形化户型编辑器、空调、摄像头、电视或扫地机器人控制。
+The card ignores device links embedded in imported plans. Only entities listed in `bindings` are active. This version does not include a visual floor plan editor or controls for air conditioners, cameras, TVs, or robot vacuums.
 
-## 构建与验证
+## Build and test
 
-使用 Node.js 22.12+ 和 npm。在仓库根目录执行以下命令。
+Use Node.js 22.12 or later and npm. Run these commands from the repository root.
 
 ```sh
 npm ci --ignore-scripts
@@ -102,9 +104,9 @@ npm test
 npm run build
 ```
 
-产物为 `dist/ha-house-control.js`，内含 Three.js 和许可文本，无需 CDN 或额外服务。更新文件后更改资源 URL 的版本参数并刷新。
+The build produces `dist/ha-house-control.js` with Three.js and license notices included. It runs without a CDN or a separate service. After a manual update, change the version parameter in the resource URL and reload the page.
 
-原型在 Chromium 中验证过演示户型、点灯、移动布局和模拟 HA 状态变化。实际控制需要在自己的 HA 环境中验证。三维渲染需要 WebGL 2，无法创建渲染器时仍可使用下方按钮。
+Chromium tests cover the demo floor plan, tapping lights, the mobile layout, and simulated Home Assistant state changes. Control of physical devices through Home Assistant remains untested. The 3D view requires WebGL 2. If the renderer cannot start, the buttons below the view still work.
 
 ## License
 
