@@ -12,7 +12,7 @@
 Home Assistant 2026.11 及以上版本可点击上方按钮。旧版 HA 已安装 HACS 的用户可用 [HACS 入口](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=plugin)。
 <!-- ha-marketplace:exclude-end -->
 
-<img src="docs/studio.png" width="560" alt="演示公寓的三维户型和六盏灯的控制面板">
+<img src="docs/studio.png" width="900" alt="演示公寓的三维户型和六盏灯的控制面板">
 
 [查看手机布局](docs/mobile.png) · [上游与许可](NOTICE.md)
 
@@ -33,7 +33,7 @@ Home Assistant 2026.11 及以上版本可点击上方按钮。旧版 HA 已安�
 如果选择手动安装，请勿同时通过 Marketplace 加载同一张卡片。
 
 1. 下载 [ha-house-control.js](https://raw.githubusercontent.com/waychane/ha-house-control/main/dist/ha-house-control.js)，放到 HA 的 `/config/www/ha-house-control.js`。如果是首次创建 `www` 目录，重启 HA 让目录生效。
-2. 在 HA 个人资料中启用高级模式，进入「设置 → 仪表盘 → 右上角菜单 → 资源」，按 [HA 前端资源说明](https://developers.home-assistant.io/docs/frontend/custom-ui/registering-resources/) 添加 `/local/ha-house-control.js?v=0.1.0`，类型选 JavaScript 模块。刷新浏览器。使用 YAML 管理资源时按官方说明注册。
+2. 在 HA 个人资料中启用高级模式，进入「设置 → 仪表盘 → 右上角菜单 → 资源」，按 [HA 前端资源说明](https://developers.home-assistant.io/docs/frontend/custom-ui/registering-resources/) 添加 `/local/ha-house-control.js?v=0.2.0`，类型选 JavaScript 模块。刷新浏览器。使用 YAML 管理资源时按官方说明注册。
 
 </details>
 <!-- ha-marketplace:exclude-end -->
@@ -46,7 +46,7 @@ Home Assistant 2026.11 及以上版本可点击上方按钮。旧版 HA 已安�
 type: custom:ha-house-control
 ```
 
-未绑定设备时，卡片使用原项目的 Studio 示例户型，所有操作仅在当前页面生效。要控制家里的灯，打开卡片的代码编辑器，按下方示例添加绑定。
+未绑定设备时，卡片显示重新设计的 Studio 示例户型，操作只在当前页面生效。点击户型里的房间或选择房间名称，画面会拉近，只显示该房间的灯。选择「全部」即可回到整层视图。要控制家里的灯，打开卡片的代码编辑器，按下方示例添加绑定。
 
 ### 绑定自己的灯
 

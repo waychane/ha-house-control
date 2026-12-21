@@ -1,5 +1,7 @@
 import { createWorld } from '../vendor/house-control/web/src/three/world.js';
 import { prepare, readLamp, command, makeStore } from './lighting.js';
+import { interior } from './interior.js';
+import { glyph } from './icons.js';
 import css from './card.css';
 
 const studioNames = {
@@ -58,35 +60,78 @@ class HouseControl extends HTMLElement {
     this.chinese = this.useChinese();
     const tr = this.tr = (zh, en) => this.chinese ? zh : en;
     root.innerHTML = `<style></style><ha-card>
-      <header><h2></h2><select hidden></select><button type="button"></button></header>
-      <canvas></canvas>
-      <div class="bar"><span></span><small></small></div>
-      <div class="controls"></div>
-      <p class="message" role="status" hidden></p>
+      <div class="layout">
+        <section class="scene">
+          <header>
+            <div class="name"><h2></h2><small class="status"></small></div>
+            <div class="summary"></div>
+            <select hidden></select>
+            <button class="reset" type="button"></button>
+            <button class="expand" type="button"></button>
+          </header>
+          <div class="stage"><canvas></canvas></div>
+        </section>
+        <section class="lighting">
+          <nav class="rooms"></nav>
+          <div class="controls"></div>
+          <p class="message" role="status" hidden></p>
+        </section>
+      </div>
     </ha-card>`;
     const find = selector => root.querySelector(selector);
     find('style').textContent = css;
     find('h2').textContent = this.titleText || (builtin ? tr('我的公寓', 'Studio') : model.name);
-    this.hint = find('.bar small');
+    this.hint = find('.status');
     this.message = find('.message');
-    const reset = find('header button');
-    reset.textContent = tr('复位', 'Reset');
-    reset.onclick = () => { this.world?.focus(null); this.world?.resetView(); };
+    const reset = find('.reset');
+    const expand = find('.expand');
+    const label = (node, key, text) => {
+      node.innerHTML = glyph(key);
+      node.setAttribute('aria-label', text);
+      node.title = text;
+    };
+    label(reset, 'reset', tr('重置视角', 'Reset view'));
+    reset.onclick = () => { this.selectRoom(null); this.world?.resetView(); };
+    const enlarge = active => {
+      find('.layout').classList.toggle('expanded', active);
+      expand.setAttribute('aria-pressed', String(active));
+      if (active) label(expand, 'collapse', tr('显示灯光控制', 'Show controls'));
+      else label(expand, 'expand', tr('放大户型', 'Expand model'));
+    };
+    enlarge(false);
+    expand.onclick = () => enlarge(expand.getAttribute('aria-pressed') !== 'true');
+    find('.layout').onkeydown = event => { if (event.key === 'Escape') enlarge(false); };
     const levels = find('select');
     levels.hidden = model.levels.length < 2;
     levels.setAttribute('aria-label', tr('楼层', 'Floor'));
     for (const level of model.levels) levels.add(new Option(level.name || level.id, level.id));
-    levels.onchange = () => this.world?.setLevel(levels.value);
+    levels.onchange = () => {
+      this.selectRoom(null);
+      this.world?.setLevel(levels.value);
+      this.updateRooms(levels.value);
+    };
     this.tiles = new Map();
+    this.roomButtons = new Map();
+    this.level = model.levels[0].id;
+    this.showHover = id => {
+      this.tiles.get(this.hovered)?.tile.classList.remove('hovered');
+      this.hovered = id;
+      this.tiles.get(id)?.tile.classList.add('hovered');
+    };
     for (const lamp of model.lights) {
       if (!demo && !links.has(lamp.id)) continue;
       const name = builtin && studioNames[lamp.id] ? tr(...studioNames[lamp.id]) : lamp.name;
       const tile = document.createElement('div');
       tile.className = 'tile';
-      tile.innerHTML = '<button type="button"><span class="label"><b></b></span><small></small></button><input type="range" min="1" max="100" hidden>';
+      const icon = builtin && lamp.id === 'main.desk' ? 'desk' : lamp.type;
+      tile.innerHTML = `<button type="button">
+        <span class="top"><span class="icon">${glyph(icon)}</span><span class="switch" aria-hidden="true"></span></span>
+        <span class="label"><b></b><small></small></span>
+      </button><input type="range" min="1" max="100" hidden>`;
       const button = tile.querySelector('button');
       const input = tile.querySelector('input');
       tile.querySelector('b').textContent = name;
+      button.title = name;
       input.setAttribute('aria-label', name + tr('亮度', ' brightness'));
       const info = tile.querySelector('small');
       input.oninput = () => {
@@ -95,22 +140,29 @@ class HouseControl extends HTMLElement {
       };
       input.onchange = () => this.send(lamp.id, input.valueAsNumber);
       button.onclick = () => this.send(lamp.id);
-      this.tiles.set(lamp.id, { tile, button, input, info, name });
+      tile.onpointerenter = event => { if (event.pointerType !== 'touch') this.highlight(lamp.id, 1); };
+      tile.onpointerleave = () => this.highlight(lamp.id, 0);
+      this.tiles.set(lamp.id, { tile, button, input, info, name, lamp });
       find('.controls').append(tile);
     }
+    this.updateRooms(this.level);
     this.sync();
     const canvas = find('canvas');
     canvas.setAttribute('aria-label', tr('三维户型', '3D floor plan'));
     try {
       this.world = createWorld(canvas, model, this.store, {
+        background: '#000000', style: interior(builtin),
         onPick: t => {
           if (t?.kind === 'light') this.send(t.id);
-          else this.world.focus(t);
+          else this.selectRoom(t?.id ?? null);
         },
-        onHover: t => { canvas.title = this.tiles.get(t?.id)?.name ?? ''; },
+        onHover: t => {
+          this.showHover(t?.id);
+          canvas.title = this.tiles.get(t?.id)?.name ?? '';
+        },
         onLevel: id => { levels.value = id; },
       });
-      this.world.setInsets(12, 12);
+      this.world.setInsets(3, 8);
       this.observer = new ResizeObserver(() => this.world?.resize());
       this.observer.observe(canvas);
       this.visibility = new IntersectionObserver(([entry]) => this.world?.setRunning(entry.isIntersecting));
@@ -118,9 +170,68 @@ class HouseControl extends HTMLElement {
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.world.intro();
     } catch (error) {
       console.warn('House Control: renderer unavailable', error);
-      canvas.hidden = reset.hidden = levels.hidden = true;
+      find('.stage').hidden = reset.hidden = expand.hidden = true;
+      find('.layout').classList.add('flat');
       this.notice(tr('无法显示三维户型，请检查 WebGL 2 支持。', '3D view unavailable. Check WebGL 2 support.'));
     }
+  }
+
+  highlight(id, value) {
+    const lamp = this.world?.lights.get(id);
+    if (!lamp || lamp.hoverGoal === value) return;
+    lamp.hoverGoal = value;
+    this.store.update(id, {});
+  }
+
+  updateRooms(level) {
+    this.level = level;
+    const nav = this.shadowRoot.querySelector('.rooms');
+    nav.replaceChildren();
+    nav.setAttribute('aria-label', this.tr('选择房间', 'Select a room'));
+    this.roomButtons.clear();
+    const roomNames = { main: ['起居室', 'Studio'], bath: ['浴室', 'Bath'], hall: ['玄关', 'Hall'] };
+    const rooms = this.plan.model.rooms.filter(room => room.level === level &&
+      [...this.tiles.values()].some(({ lamp }) => lamp.room === room.id));
+    const add = (id, icon, name) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.innerHTML = glyph(icon);
+      button.append(document.createTextNode(name));
+      button.onclick = () => this.selectRoom(id);
+      this.roomButtons.set(id, button);
+      nav.append(button);
+    };
+    add(null, 'home', this.tr('全部', 'All'));
+    for (const room of rooms) {
+      const demo = this.plan.builtin;
+      add(room.id, demo ? room.id : 'room', demo ? this.tr(...roomNames[room.id]) : room.name);
+    }
+    nav.hidden = rooms.length < 2;
+    this.selectRoom(null);
+  }
+
+  selectRoom(id) {
+    this.world?.focus(id ? { kind: 'room', id } : null);
+    if (!this.roomButtons.has(id)) id = null;
+    for (const [key, button] of this.roomButtons) {
+      button.setAttribute('aria-pressed', String(key === id));
+    }
+    for (const { lamp, tile } of this.tiles.values()) {
+      tile.hidden = lamp.level !== this.level || (id !== null && lamp.room !== id);
+    }
+    this.summary();
+  }
+
+  summary() {
+    const visible = [...this.tiles].filter(([, t]) => !t.tile.hidden);
+    const lamps = visible.map(([id]) => this.store.state.lights[id]);
+    const active = lamps.filter(lamp => lamp.on).length;
+    const el = this.shadowRoot.querySelector('.summary');
+    this.shadowRoot.querySelector('.controls').classList.toggle('single', visible.length === 1);
+    if (!visible.length) el.textContent = this.tr('此楼层没有灯具', 'No lights on this floor');
+    else if (lamps.every(lamp => !lamp.available)) el.textContent = this.tr('灯具不可用', 'Lights unavailable');
+    else if (!active) el.textContent = this.tr('未开灯', 'No lights on');
+    else el.textContent = this.tr(active + ' 盏灯亮着', active + (active === 1 ? ' light on' : ' lights on'));
   }
 
   notice(text) {
@@ -144,10 +255,9 @@ class HouseControl extends HTMLElement {
     }
     if (!demo && !changed && this.online === online) return;
     this.online = online;
-    const active = [...this.tiles.keys()].filter(id => this.store.state.lights[id].on).length;
-    this.shadowRoot.querySelector('.bar span').textContent = this.tr(active + ' 盏灯亮着', active + (active === 1 ? ' light on' : ' lights on'));
-    this.hint.textContent = demo ? this.tr('演示 · 未连接设备', 'Demo · No devices') :
-      online ? 'Home Assistant' : this.tr('连接已断开', 'Disconnected');
+    this.summary();
+    this.hint.hidden = !demo && online;
+    this.hint.textContent = demo ? this.tr('演示', 'Demo') : this.tr('已断开', 'Offline');
   }
 
   paint(id) {
@@ -156,9 +266,14 @@ class HouseControl extends HTMLElement {
     const dim = s.dimmable && (this.plan.demo || this.plan.links.get(id)?.startsWith('light.'));
     const value = Math.max(1, Math.round(s.brightness * 100));
     tile.classList.toggle('on', s.on);
+    tile.classList.toggle('unavailable', !s.available);
+    const color = /^#[a-f0-9]{6}$/i.test(s.color) ? s.color :
+      s.temp > 4700 ? '#bcddff' : s.temp > 3600 ? '#ffe4ae' : '#ffc06e';
+    tile.style.setProperty('--hue', color);
+    tile.classList.toggle('adjustable', dim && s.on);
     button.setAttribute('aria-pressed', String(s.on));
     button.disabled = input.disabled = !!busy || !s.available;
-    input.hidden = !dim;
+    input.hidden = !dim || !s.on;
     input.disabled ||= !s.on;
     input.style.visibility = s.on ? 'visible' : 'hidden';
     if (!input.matches(':active')) {

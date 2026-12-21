@@ -205,7 +205,7 @@ export function buildHouse(config, level = config.levels[0]) {
     group,
     floors,
     // Where Christmas mode's lights go on each outer side: [x, y, z, …] in that side's wall group.
-    decor: [...sides.values()].map((side) => ({ parent: side.tall, points: side.decor, snow: side.snow })),
+    decor: [...sides.values()].map((side) => ({ nx: side.nx, nz: side.nz, parent: side.tall, points: side.decor, snow: side.snow })),
     /** Whether the outer walls facing (nx, nz) are standing (not cut away for the camera). */
     standing(nx, nz) { const side = sides.get(`${nx},${nz}`); return !side || side.up > 0.5; },
     // The camera looks from (dx, dz), a horizontal unit vector. The first call sets the walls at once.

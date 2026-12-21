@@ -25,7 +25,7 @@ const ZOOM_MAX = 1.2;
 const PAN_MARGIN = 1;      // metres the view's centre may go past the edge of the floor
 const PAN_TILT_MIN = 0.35; // keeps a two-finger drag sane when looking almost along the floor
 
-export function createWorld(canvas, config, store, { onHover, onPick, onLevel = () => {}, onView = () => {}, level: firstLevel, background = STAGE_BG }) {
+export function createWorld(canvas, config, store, { onHover, onPick, onLevel = () => {}, onView = () => {}, level: firstLevel, background = STAGE_BG, style }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -58,7 +58,9 @@ export function createWorld(canvas, config, store, { onHover, onPick, onLevel = 
     const group = new THREE.Group();
     group.position.y = l.elevation;
     const house = buildHouse(config, l);
-    group.add(house.group, buildFurniture(config.furniture.filter((f) => f.level === l.id)));
+    const items = config.furniture.filter((f) => f.level === l.id);
+    group.add(house.group, style?.furnish?.(items, buildFurniture) ?? buildFurniture(items));
+    style?.finish?.(house, config, l);
     scene.add(group);
     floors.set(l.id, { group, house });
   }
@@ -70,6 +72,7 @@ export function createWorld(canvas, config, store, { onHover, onPick, onLevel = 
   for (const cfg of config.lights) {
     const H = levelById.get(cfg.level).wallHeight;
     const unit = cfg.festive ? festiveUnit(cfg, H) : new LightUnit(cfg, H);
+    style?.fixture?.(unit);
     lights.set(cfg.id, unit);
     floors.get(cfg.level).group.add(unit.group);
     for (const l of unit.lights) {
@@ -175,7 +178,8 @@ export function createWorld(canvas, config, store, { onHover, onPick, onLevel = 
   }
 
   // Night-time ambience: enough to read the model with every lamp off.
-  scene.add(new THREE.HemisphereLight(0x8ea6ff, 0x0b0e17, 0.42));
+  const sky = new THREE.HemisphereLight(0x8ea6ff, 0x0b0e17, 0.42);
+  scene.add(sky);
   const moon = new THREE.DirectionalLight(0xa9c0ff, 0.6);
   moon.castShadow = true;
   moon.shadow.mapSize.set(2048, 2048);
@@ -196,6 +200,7 @@ export function createWorld(canvas, config, store, { onHover, onPick, onLevel = 
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.34, 0.5, 1.0);
+  style?.lighting?.({ sky, moon, bloom });
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
@@ -301,7 +306,9 @@ export function createWorld(canvas, config, store, { onHover, onPick, onLevel = 
       fill = 0.92;
     } else {
       const b = level.bounds;
-      box = new THREE.Box3(new THREE.Vector3(b.minX, y, b.minZ), new THREE.Vector3(b.maxX, y + H * 0.8, b.maxZ));
+      // Include the cutaway base when framing the full apartment.
+      box = new THREE.Box3(new THREE.Vector3(b.minX - 0.26, y - 0.32, b.minZ - 0.26),
+        new THREE.Vector3(b.maxX + 0.26, y + H * 0.92, b.maxZ + 0.26));
     }
     const { dist, center: c } = fitDistance(box, rig.goal.az, rig.goal.el, fill);
     rig.goal.dist = dist * rig.zoom;

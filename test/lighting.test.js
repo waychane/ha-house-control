@@ -86,3 +86,28 @@ test('converts color and brightness, with independent stores per card', () => {
   assert.equal(a.state.lights[desk].temp, 2700);
   assert.deepEqual(changes, [{ type: 'light', id: desk }]);
 });
+
+test('the minimal demo preserves the floor plan and all six bindings without decorative plants', () => {
+  const ids = ['main.ceiling', 'main.bed', 'main.desk', 'main.shelf', 'bath.ceiling', 'hall.ceiling'];
+  const mapped = Object.fromEntries(ids.map((id, i) => [id, 'light.studio_' + i]));
+  const { model, demo } = prepare({ bindings: mapped });
+  assert.equal(demo, false);
+  assert.deepEqual(model.lights.map(lamp => lamp.id), ids);
+  assert.ok(!model.furniture.some(item => item.type === 'plant'));
+  for (const [side, value] of Object.entries({ minX: 0, minZ: 0, maxX: 8.4, maxZ: 4.8 })) {
+    assert.ok(Math.abs(model.bounds[side] - value) < 1e-8);
+  }
+  assert.ok(model.lights.every(lamp => lamp.capabilities.includes('brightness')));
+});
+
+test('custom plans can dim a lamp without embedded capability metadata', () => {
+  const plan = {
+    rooms: [{ id: 'office', rect: [0, 0, 4, 3] }],
+    lights: [{ id: 'lamp', type: 'pendant', room: 'office', pos: [2, 1] }],
+  };
+  const { model, builtin } = prepare({ plan, bindings: { lamp: entity } });
+  assert.equal(builtin, false);
+  assert.ok(model.lights[0].capabilities.includes('brightness'));
+  assert.equal(model.furniture.length, 0);
+  assert.equal(plan.lights[0].capabilities, undefined);
+});

@@ -6,10 +6,10 @@ The 3D floor plan, furniture and lighting renderer, floor-plan parser, and Studi
 
 The source paths below are relative to `vendor/house-control/`.
 
-- `web/src/three/`, `web/src/config.js` and `web/public/plans/studio.json` are copied from that commit.
+- `web/src/config.js`, `web/public/plans/studio.json` and the modules in `web/src/three/` come from that commit. In this port, `house.js` exposes wall directions and `world.js` adds styling hooks and adjusts the camera framing.
 - `web/src/store.js` contains only the color palettes and vacuum timing helper required by the renderer.
 - `web/src/i18n.js` is a small replacement for parser messages. It leaves the host page language unchanged.
-- The screenshots show the original Studio model running inside this port.
+- The demo retains the Studio footprint and light IDs. The port supplies new furniture, architectural details, lighting and icons in `src/interior.js`, `src/lighting.js` and `src/icons.js`.
 
 The Home Assistant custom element, entity mapping, controls, build and tests are part of this independent adaptation by waychane. The app's native Swift clients and cloud connections are not included. No affiliation or endorsement by the original author or Home Assistant is implied.
 

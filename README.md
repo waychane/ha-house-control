@@ -12,7 +12,7 @@ This is an independent port of [House Control by 0xProbability](https://github.c
 Use the button above for Home Assistant 2026.11 or later. On earlier versions with HACS installed, [open House Control in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=plugin).
 <!-- ha-marketplace:exclude-end -->
 
-<img src="docs/studio-en.png" width="560" alt="The Studio floor plan with six lighting controls and four lights on">
+<img src="docs/studio-en.png" width="900" alt="The Studio floor plan with six lighting controls and four lights on">
 
 [Mobile view](docs/mobile-en.png) · [Credits and licenses](NOTICE.md)
 
@@ -33,7 +33,7 @@ To try the card offline, [download the ZIP](https://github.com/waychane/ha-house
 If you install manually, skip the Marketplace installation to avoid loading the card twice.
 
 1. Download [ha-house-control.js](https://raw.githubusercontent.com/waychane/ha-house-control/main/dist/ha-house-control.js) and save it as `/config/www/ha-house-control.js` on your Home Assistant instance. If you just created the `www` directory, restart Home Assistant.
-2. Enable **Advanced mode** in your profile. Under **Settings → Dashboards → ⋮ → Resources**, add `/local/ha-house-control.js?v=0.1.0` as a **JavaScript module** and reload your browser. If you manage resources in YAML, follow the [resource registration guide](https://developers.home-assistant.io/docs/frontend/custom-ui/registering-resources/).
+2. Enable **Advanced mode** in your profile. Under **Settings → Dashboards → ⋮ → Resources**, add `/local/ha-house-control.js?v=0.2.0` as a **JavaScript module** and reload your browser. If you manage resources in YAML, follow the [resource registration guide](https://developers.home-assistant.io/docs/frontend/custom-ui/registering-resources/).
 
 </details>
 <!-- ha-marketplace:exclude-end -->
@@ -46,7 +46,7 @@ Edit your dashboard, choose **Add card**, and search for **House Control**. You 
 type: custom:ha-house-control
 ```
 
-With no bindings, the card shows the original Studio demo. Your changes stay on the page. To control real lights, open the card's code editor and add bindings as shown below.
+With no bindings, you can try the redesigned Studio floor plan without controlling any devices. Select a room on the plan or in the room selector to focus the view and filter the lights. Choose **All** to return to the full floor. To control real lights, open the card's code editor and add bindings as shown below.
 
 ### Connect your lights
 
