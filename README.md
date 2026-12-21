@@ -4,23 +4,47 @@
 
 这是 waychane 维护的第三方移植，基于 [0xProbability 的 House Control](https://github.com/0xProbabillity/house-control)。两个项目各自独立维护。
 
+<!-- ha-marketplace:exclude-start -->
+[![在你的 Home Assistant 中打开 House Control 的 Marketplace 安装页](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=plugin)
+
+Home Assistant 2026.11 及以上版本可点击上方按钮。旧版 HA 已安装 HACS 的用户可用 [HACS 入口](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=plugin)。
+<!-- ha-marketplace:exclude-end -->
+
 <img src="docs/studio.png" width="560" alt="演示公寓的三维户型和六盏灯的控制面板">
 
-[查看手机布局](docs/mobile.png) · [下载单文件卡片](https://raw.githubusercontent.com/waychane/ha-house-control/main/dist/ha-house-control.js) · [上游与许可](NOTICE.md)
+[查看手机布局](docs/mobile.png) · [上游与许可](NOTICE.md)
 
-## 先试演示
+<!-- ha-marketplace:exclude-start -->
+## 通过 Marketplace 安装
 
-下载仓库并解压，用浏览器打开根目录的 `preview.html`。也可以在 HA 里只填写卡片类型。演示使用原项目的 Studio 示例户型，所有操作仅在当前页面生效。
+1. [打开 House Control 安装页](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=plugin)，确认自己的 HA 地址。也可以在「设置 → Marketplace → 从链接添加」中粘贴 `https://github.com/waychane/ha-house-control`。
+2. 按提示连接 GitHub，确认添加自定义仓库。如果要求选择类型，请选「仪表盘（Dashboard）」。
+3. 选择 **House Control**，点击「安装」。安装完成后刷新浏览器。使用 YAML 管理仪表盘资源的用户，需要按安装对话框的提示注册资源。
 
-## 在 HA 里安装
+当前通过自定义仓库分发，无需等待目录收录。后续版本可在「设置 → 更新」中查看。[Marketplace 官方说明](https://www.home-assistant.io/integrations/marketplace/#custom-repositories)
+
+<details>
+<summary>离线演示与手动安装</summary>
+
+想先体验，可以[下载仓库压缩包](https://github.com/waychane/ha-house-control/archive/refs/heads/main.zip)，解压后用浏览器打开根目录的 `preview.html`。
+
+如果选择手动安装，请勿同时通过 Marketplace 加载同一张卡片。
 
 1. 下载 [ha-house-control.js](https://raw.githubusercontent.com/waychane/ha-house-control/main/dist/ha-house-control.js)，放到 HA 的 `/config/www/ha-house-control.js`。如果是首次创建 `www` 目录，重启 HA 让目录生效。
 2. 在 HA 个人资料中启用高级模式，进入「设置 → 仪表盘 → 右上角菜单 → 资源」，按 [HA 前端资源说明](https://developers.home-assistant.io/docs/frontend/custom-ui/registering-resources/) 添加 `/local/ha-house-control.js?v=0.1.0`，类型选 JavaScript 模块。刷新浏览器。使用 YAML 管理资源时按官方说明注册。
-3. 编辑仪表盘，添加手动卡片，先用以下配置试运行。
+
+</details>
+<!-- ha-marketplace:exclude-end -->
+
+## 添加到仪表盘
+
+编辑仪表盘，选择「添加卡片」，搜索 **House Control**。也可以添加手动卡片，填写以下配置。
 
 ```yaml
 type: custom:ha-house-control
 ```
+
+未绑定设备时，卡片使用原项目的 Studio 示例户型，所有操作仅在当前页面生效。要控制家里的灯，打开卡片的代码编辑器，按下方示例添加绑定。
 
 ### 绑定自己的灯
 
