@@ -6,6 +6,13 @@
 
 本项目基于 [0xProbability 的 House Control](https://github.com/0xProbabillity/house-control) 独立移植与扩展，由 waychane 以 MIT 许可维护。完全向后兼容原有仪表盘卡片配置、演示模式与灯光绑定。
 
+<!-- ha-marketplace:exclude-start -->
+[![在你的 Home Assistant 中打开 House Control 的 Marketplace 安装页](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=integration)
+[![在 HACS 中打开 House Control](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)
+
+Home Assistant 2026.11 及以上版本可点击左侧 **Marketplace** 按钮一键安装；旧版 HA 已安装 HACS 的用户请点击右侧 **HACS** 按钮（类型均为 **Integration / 集成**，前后端一体化安装）。
+<!-- ha-marketplace:exclude-end -->
+
 <img src="docs/screenshots/apt_100m2_iso.png" width="900" alt="House Control 3D Studio 100㎡ 三室两厅自然原木主题效果">
 
 [纯白建筑模型主题](docs/screenshots/theme_architectural.png) · [简约夜间主题](docs/screenshots/theme_night.png) · [160㎡ 不规则大户型](docs/screenshots/apt_160m2_iso.png) · [手机端布局](docs/screenshots/apt_100m2_mobile.png) · [经典灯光卡片](docs/screenshots/classic_preview.png) · [开源许可与第三方署名](THIRD_PARTY_NOTICES.md)
@@ -14,7 +21,7 @@
 
 ## 核心体验（v0.4.0 原生一体化）
 
-- **单集成一键安装与在线更新**：在 HACS / HA Marketplace 中安装一个集成即可，自动注册 3D 仪表盘卡片、可视化卡片配置器、侧边栏 3D 工作台与官方 MCP / LLM 工具，无需安装 Node.js、无需手写 YAML、无需手动添加 `/local/` 资源。
+- **单集成一键安装与在线更新**：在 HA Marketplace / HACS 中安装一个集成即可，自动注册 3D 仪表盘卡片、可视化卡片配置器、侧边栏 3D 工作台与官方 MCP / LLM 工具，无需安装 Node.js、无需手写 YAML、无需手动添加 `/local/` 资源。
 - **内置侧边栏 3D 工作台（实时同步）**：打开 HA 左侧「**House Control**」，支持一键复制 AI 建模提示词、AI 建模时 WebSocket 实时自动刷新 3D 画面、本地户型图底图叠加核对（图片仅留存在浏览器内存，不上传服务器）、轻量化拖拽/旋转/缩放/比例校准、草稿审核发布与历史版本回滚。
 - **接入 Home Assistant 官方 MCP Server（18 个原生工具）**：原生实现 HA 官方 LLM API，在 HA 内置的 **Model Context Protocol Server** 中直接向 Claude、Cursor、Codex、HA Assist 等 AI 暴露创建、批量原子修改（如“把主卧向右扩大 30cm”）、校验、自动修复、2D 俯视 / 3D 等轴 SVG 预览、撤销、发布和区域/实体匹配建议工具。
 - **真实 Three.js 三维建筑与 34 类极简家具**：支持矩形、L 形及任意简单多边形房间、非直角斜墙、共享墙体自动去重合并（无 Z-fighting）、门窗真实开洞（普通门/双开门/推拉门/落地窗/飘窗/阳台护栏）、多楼层与视角自动避让前墙；内置 `natural`（自然原木）、`architectural`（纯白建筑）、`night`（简约夜间）三种主题。
@@ -27,13 +34,16 @@
 
 ### 第 1 步：安装 House Control（一体化集成）
 
+<!-- ha-marketplace:exclude-start -->
+[![打开 Marketplace 安装页](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=integration)
 [![在 HACS 中打开 House Control](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)
 
-1. 在 HACS（**⋮ → 自定义仓库**）或 HA Marketplace（**设置 → Marketplace → 从链接添加**）中粘贴：
+1. 点击上方 **Marketplace**（HA 2026.11+）或 **HACS** 一键安装按钮；也可以手动在「设置 → Marketplace → 从链接添加」或 HACS（**⋮ → 自定义仓库**）中粘贴：
    `https://github.com/waychane/ha-house-control`
    类型选择 **Integration（集成）**。
-2. 下载 **House Control** 并重启 Home Assistant。
-3. 前往 **设置 → 设备与服务 → 添加集成**，搜索并添加 **House Control 3D Floor Plan**。
+2. 下载 / 安装 **House Control** 并重启 Home Assistant。
+<!-- ha-marketplace:exclude-end -->
+3. 前往 **[设置 → 设备与服务 → 添加集成](https://my.home-assistant.io/redirect/config_flow_start/?domain=house_control)**，添加 **House Control 3D Floor Plan**。
 4. 刷新浏览器，左侧边栏会出现 **House Control**（3D 工作台，仅管理员可见）。
 
 ### 第 2 步：在 HA 中开启官方 MCP Server
