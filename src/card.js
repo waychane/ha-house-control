@@ -3,6 +3,7 @@ import { createFloorPlanScene } from './renderer/scene.js';
 import { prepare, readLamp, command, makeStore } from './lighting.js';
 import { interior } from './interior.js';
 import { glyph } from './icons.js';
+import './editor/card-editor.js';
 import css from './card.css';
 
 const studioNames = {
@@ -13,6 +14,7 @@ const studioNames = {
 
 class HouseControl extends HTMLElement {
   static getStubConfig() { return { bindings: {} }; }
+  static getConfigElement() { return document.createElement('ha-house-control-editor'); }
 
   constructor() {
     super();
@@ -24,6 +26,7 @@ class HouseControl extends HTMLElement {
   setConfig(config) {
     this.rawConfig = config;
     const prepared = prepare(config);
+    this._unsubscribePlanEvents();
     this.stop();
     this.plan = prepared;
     this.titleText = config.title;
@@ -31,29 +34,29 @@ class HouseControl extends HTMLElement {
     this.themeName = config.theme || (prepared.isV1 ? prepared.model.v1.theme : 'night');
     this.lowQuality = Boolean(config.low_quality);
     this.viewMode = config.view_mode || 'isometric';
+    this.showDraft = Boolean(config.show_draft);
     this.planId = config.plan_id || null;
     this.loadedPlanId = null;
+    this.loadedPlanSource = null;
     this.store = makeStore(prepared);
     if (this.isConnected) this.start();
+    if (this.planId && this.home) {
+      this._loadPlanFromHA(this.planId);
+      this._subscribePlanEvents();
+    }
   }
 
   set hass(hass) {
+    const connChanged = this.home?.connection !== hass?.connection;
     this.home = hass;
-    if (this.planId && this.loadedPlanId !== this.planId && hass?.callWS) {
-      this.loadedPlanId = this.planId;
-      hass.callWS({ type: 'house_control/plans/get', plan_id: this.planId })
-        .then((res) => {
-          if (res?.plan && this.planId === this.loadedPlanId) {
-            const merged = { ...this.rawConfig, plan: res.plan, bindings: res.bindings || this.rawConfig.bindings || {} };
-            const prepared = prepare(merged);
-            this.stop();
-            this.plan = prepared;
-            this.themeName = this.rawConfig.theme || prepared.model.v1?.theme || 'natural';
-            this.store = makeStore(prepared);
-            if (this.isConnected) this.start();
-          }
-        })
-        .catch(() => { /* Keep fallback plan if integration not installed */ });
+    if (this.planId && hass?.callWS) {
+      if (this.loadedPlanId !== this.planId) {
+        this._loadPlanFromHA(this.planId);
+      }
+      if (!this._planEventUnsub || connChanged) {
+        this._unsubscribePlanEvents();
+        this._subscribePlanEvents();
+      }
     }
     if (!this.tiles) return;
     if (this.chinese !== this.useChinese()) {
@@ -62,8 +65,69 @@ class HouseControl extends HTMLElement {
     } else this.sync();
   }
 
-  connectedCallback() { if (this.plan && !this.tiles) this.start(); }
-  disconnectedCallback() { this.stop(); }
+  async _loadPlanFromHA(planId) {
+    const hass = this.home;
+    if (!planId || !hass?.callWS) return;
+    this.loadedPlanId = planId;
+    const fetchTarget = async (target) => hass.callWS({ type: 'house_control/plans/get', plan_id: planId, target });
+    try {
+      let res = null;
+      if (this.showDraft) {
+        res = await fetchTarget('auto');
+      } else {
+        try {
+          res = await fetchTarget('published');
+        } catch {
+          res = await fetchTarget('auto');
+        }
+      }
+      if (res?.plan && this.planId === planId) {
+        this.loadedPlanSource = res.source || 'published';
+        const merged = { ...this.rawConfig, plan: res.plan, bindings: res.bindings || this.rawConfig.bindings || {} };
+        const prepared = prepare(merged);
+        this.stop();
+        this.plan = prepared;
+        this.themeName = this.rawConfig.theme || prepared.model.v1?.theme || 'natural';
+        this.store = makeStore(prepared);
+        if (this.isConnected) this.start();
+      }
+    } catch {
+      /* Keep fallback plan if integration not installed or plan missing */
+    }
+  }
+
+  _subscribePlanEvents() {
+    if (!this.planId || !this.home?.connection?.subscribeEvents) return;
+    const token = {};
+    this._planSubToken = token;
+    this.home.connection.subscribeEvents((ev) => {
+      const data = ev?.data || {};
+      if (data.plan_id && data.plan_id !== this.planId) return;
+      const action = data.action || 'updated';
+      if (this.showDraft || this.loadedPlanSource === 'draft' || ['published', 'bindings_saved', 'updated'].includes(action)) {
+        this._loadPlanFromHA(this.planId);
+      }
+    }, 'house_control_plan_updated').then((unsub) => {
+      if (this._planSubToken === token) this._planEventUnsub = unsub;
+      else unsub?.();
+    }).catch(() => { /* Ignore if event bus unavailable */ });
+  }
+
+  _unsubscribePlanEvents() {
+    this._planSubToken = null;
+    try { this._planEventUnsub?.(); } catch { /* ignore */ }
+    this._planEventUnsub = null;
+  }
+
+  connectedCallback() {
+    if (this.plan && !this.tiles) this.start();
+    if (this.planId && this.home && !this._planEventUnsub) this._subscribePlanEvents();
+  }
+
+  disconnectedCallback() {
+    this._unsubscribePlanEvents();
+    this.stop();
+  }
 
   stop() {
     this.observer?.disconnect();

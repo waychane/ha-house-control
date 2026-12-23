@@ -35,8 +35,13 @@ await build({
   outfile: 'dist/ha-house-control-studio.js',
 });
 
-// Bundle the Lovelace card inside custom_components/house_control/frontend/
-// so installing the Home Assistant integration automatically registers the 3D card.
-const integrationBundle = 'custom_components/house_control/frontend/ha-house-control.js';
-mkdirSync(dirname(integrationBundle), { recursive: true });
-copyFileSync('dist/ha-house-control.js', integrationBundle);
+await build({
+  ...shared,
+  entryPoints: ['src/editor/ha-panel.js'],
+  outfile: 'custom_components/house_control/frontend/ha-house-control-panel.js',
+});
+
+// Sync the Lovelace card bundle inside custom_components/house_control/frontend/
+const integrationCard = 'custom_components/house_control/frontend/ha-house-control.js';
+mkdirSync(dirname(integrationCard), { recursive: true });
+copyFileSync('dist/ha-house-control.js', integrationCard);

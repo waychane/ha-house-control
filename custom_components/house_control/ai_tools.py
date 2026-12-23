@@ -1,17 +1,9 @@
-"""Official Home Assistant LLM API / AI Tools for House Control.
+"""Official Home Assistant LLM API / AI Tools for House Control (Full Path-A Parity).
 
-Registers an `llm.API` (`house_control`) via `llm.async_register_api` and implements
-the Home Assistant 2026.8+ `async_get_tools` hook so both Home Assistant's native
-Assist agents AND Home Assistant's built-in official MCP Server (`mcp_server`)
-automatically enumerate and invoke House Control's modeling tools.
-
-Security model:
-- Read-only tools (guide, list, get, validate, suggest_bindings) are available to authenticated users.
-- Mutating tools (save_draft, apply_operations, publish_plan, restore_revision) require an administrator.
-- AI writes ALWAYS go to drafts; publishing requires explicit `confirm: true`.
-- Imported plans NEVER auto-authorize HA service calls.
-
-Pattern inspired by Homeslice (MIT License, headtr1ck/homeslice); see THIRD_PARTY_NOTICES.md.
+Registers `HouseControlLLMAPI` (`house_control`) via `llm.async_register_api` and implements
+Home Assistant 2026.8+ `async_get_tools` so Home Assistant's built-in official MCP Server
+(`mcp_server`) and Assist agents get the complete AI floor plan modeling workflow directly
+inside Home Assistant — zero external Node.js process required.
 """
 
 from __future__ import annotations
@@ -25,8 +17,15 @@ from homeassistant.helpers import llm
 
 from .const import DOMAIN, LLM_API_ID, LLM_API_NAME
 from .matching import read_ha_context, suggest_bindings
+from .preview import render_isometric_view_svg, render_top_view_svg
 from .storage import HouseControlStore
-from .validation import apply_operations, validate_plan
+from .validation import (
+    FURNITURE_CATALOG_SUMMARY,
+    apply_operations,
+    repair_plan,
+    summarize_plan,
+    validate_plan,
+)
 
 try:  # Home Assistant 2026.9+
     import probatio as vol
@@ -50,12 +49,15 @@ DRAFT_WRITE = _annotations(read_only=False, destructive=False, idempotent=False,
 PUBLISH_WRITE = _annotations(read_only=False, destructive=True, idempotent=False, open_world=False)
 
 API_PROMPT = (
-    "You can model and edit the user's 3D residential floor plans in House Control "
-    "(schemaVersion 1.0, meters, polygon rooms, auto-merged shared walls, openings, furniture). "
-    "Call house_control__get_guide first to inspect the schema rules and this Home Assistant's "
-    "floors, areas, and entities. Write changes to drafts via house_control__apply_operations or "
-    "house_control__save_draft, validate with house_control__validate_plan, list uncertain items "
-    "for the user, and only call house_control__publish_plan(confirm=true) after explicit confirmation."
+    "You can model, edit, validate, preview, and publish 3D residential floor plans in House Control "
+    "(schemaVersion 1.0, units='m', polygon rooms, auto-merged shared walls, openings, 34 furniture types). "
+    "Always call house_control__get_guide first to read coordinate rules, furniture catalog, and this Home "
+    "Assistant's real floors, areas, and entities. Write changes to drafts via house_control__create_plan, "
+    "house_control__apply_operations (supports batch add/update/expand_room/clear_furniture/calibrate_scale), "
+    "or house_control__save_draft. Validate with house_control__validate_plan (or repair_plan), visually "
+    "cross-check with house_control__get_top_view and house_control__get_isometric_view, list uncertain items, "
+    "and ONLY call house_control__publish_plan(confirm=true) after explicit user confirmation. "
+    "Users can watch every edit live in Home Assistant's House Control sidebar Studio."
 )
 
 
@@ -73,9 +75,9 @@ def _store(hass: HomeAssistant) -> HouseControlStore:
 
 class GetGuideTool(llm.Tool):
     name = "house_control__get_guide"
-    title = "Get House Control modeling guide"
+    title = "Get House Control modeling guide & HA context"
     annotations = READ_ONLY
-    description = "Returns the House Control 3D floor plan schema rules, current plans, and this Home Assistant's floors, areas, and entities."
+    description = "Returns the House Control 3D floor plan schema rules, supported furniture catalog, existing plans, and this Home Assistant's real floors, areas, and entities."
     parameters = vol.Schema({})
     integration = DOMAIN
 
@@ -84,15 +86,25 @@ class GetGuideTool(llm.Tool):
             {
                 "schemaVersion": "1.0",
                 "units": "m",
-                "coordinates": "X=East, Z=South, Y=Up, origin [0,0] North-West, rotation degrees (0 faces +Z South)",
+                "coordinates": "Right-handed Y-up: +X=East, +Z=South, +Y=Up, origin [0,0] North-West, rotation degrees (0 faces +Z South, 90=+X East, 180=-Z North, -90=-X West).",
+                "sharedWallRule": "Adjacent rooms MUST share exact edge coordinates; walls are auto-merged with zero Z-fighting. Only add walls[] for freestanding partitions or overrides.",
+                "supportedOperations": [
+                    "add_floor", "add_room", "update_room", "expand_room",
+                    "add_wall", "update_wall", "add_door", "add_window", "add_opening", "update_opening",
+                    "add_furniture", "move_furniture", "rotate_furniture", "resize_furniture", "update_furniture", "clear_furniture",
+                    "add_device_anchor", "set_floor_material", "set_theme", "calibrate_scale", "remove_object",
+                ],
+                "themes": ["natural", "architectural", "night"],
+                "floorMaterials": ["light_oak", "oak", "walnut", "pale_ash", "tile", "terrazzo", "stone", "marble", "concrete", "carpet", "decking"],
+                "furnitureCatalog": FURNITURE_CATALOG_SUMMARY,
                 "plans": _store(hass).list_plans(),
                 "homeAssistantContext": read_ha_context(hass),
                 "workflow": [
-                    "1. Model rooms with polygon [[x,z], ...] in meters; adjacent rooms share exact edge coordinates.",
-                    "2. Add openings (door/window/opening) and parametric furniture via house_control__apply_operations or house_control__save_draft.",
-                    "3. Validate with house_control__validate_plan and fix all errors.",
-                    "4. Present uncertain items and estimated dimensions to the user.",
-                    "5. Only publish with house_control__publish_plan(confirm=true) after explicit confirmation.",
+                    "1. Call house_control__create_plan (or load an existing plan via house_control__get_plan_summary).",
+                    "2. Use house_control__apply_operations to batch rooms, doors, windows, furniture, and light anchors.",
+                    "3. Call house_control__validate_plan (and house_control__repair_plan if needed).",
+                    "4. Call house_control__get_top_view and house_control__get_isometric_view to verify layout and proportions.",
+                    "5. Report room areas and uncertain items; wait for user confirmation before house_control__publish_plan(confirm=true).",
                 ],
             }
         )
@@ -114,7 +126,7 @@ class GetPlanTool(llm.Tool):
     name = "house_control__get_plan"
     title = "Get a House Control floor plan"
     annotations = READ_ONLY
-    description = "Return a stored floor plan (draft if present, otherwise published)."
+    description = "Return a stored floor plan JSON (draft if present, otherwise published)."
     parameters = vol.Schema(
         {
             vol.Required("plan_id", description="Plan identifier"): str,
@@ -130,11 +142,64 @@ class GetPlanTool(llm.Tool):
         return _result(found)
 
 
+class GetPlanSummaryTool(llm.Tool):
+    name = "house_control__get_plan_summary"
+    title = "Get low-token floor plan summary"
+    annotations = READ_ONLY
+    description = "Return a compact, low-token summary of a floor plan (rooms, bounds, areas, furniture, anchors, uncertain items)."
+    parameters = vol.Schema(
+        {
+            vol.Required("plan_id"): str,
+            vol.Optional("target", default="auto"): str,
+        }
+    )
+    integration = DOMAIN
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
+        found = _store(hass).get_plan(tool_input.tool_args["plan_id"], tool_input.tool_args.get("target", "auto"))
+        if not found:
+            return _result({"error": f"Plan '{tool_input.tool_args['plan_id']}' not found."}, error=True)
+        return _result({"source": found["source"], "summary": summarize_plan(found["plan"])})
+
+
+class CreatePlanTool(llm.Tool):
+    name = "house_control__create_plan"
+    title = "Create a new floor plan draft"
+    annotations = DRAFT_WRITE
+    description = "Create a new blank floor plan draft (admin only). Follow up with house_control__apply_operations to add rooms, doors, windows, and furniture."
+    parameters = vol.Schema(
+        {
+            vol.Required("plan_id", description="Unique slug id (e.g. my_home)"): str,
+            vol.Required("name", description="Display name (e.g. 我的家)"): str,
+            vol.Optional("height", default=2.8): float,
+            vol.Optional("floor_name", default="一层"): str,
+            vol.Optional("theme", default="natural"): str,
+        }
+    )
+    integration = DOMAIN
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
+        if not await _is_admin(hass, llm_context):
+            return _result({"ok": False, "error": "Administrator privileges required."}, error=True)
+        args = tool_input.tool_args
+        try:
+            created = await _store(hass).async_create_plan(
+                args["plan_id"],
+                args["name"],
+                height=float(args.get("height", 2.8)),
+                floor_name=str(args.get("floor_name", "一层")),
+                theme=str(args.get("theme", "natural")),
+            )
+            return _result({"ok": True, "plan_id": args["plan_id"], "revision": created["revision"], "plan": created["plan"]})
+        except ValueError as err:
+            return _result({"ok": False, "error": str(err)}, error=True)
+
+
 class ValidatePlanTool(llm.Tool):
     name = "house_control__validate_plan"
     title = "Validate a floor plan"
     annotations = READ_ONLY
-    description = "Validate a floor plan JSON string or stored plan_id and return structured errors and repair suggestions."
+    description = "Validate a stored plan_id or raw plan_json and return structured errors and repair suggestions."
     parameters = vol.Schema(
         {
             vol.Optional("plan_id", description="Stored plan id to validate"): str,
@@ -160,11 +225,38 @@ class ValidatePlanTool(llm.Tool):
         return _result(validate_plan(plan))
 
 
+class RepairPlanTool(llm.Tool):
+    name = "house_control__repair_plan"
+    title = "Auto-repair common floor plan draft issues"
+    annotations = DRAFT_WRITE
+    description = "Safely auto-repair micro-gaps (<=3cm), polygon winding, duplicate IDs, and slightly out-of-bounds furniture on a draft (admin only)."
+    parameters = vol.Schema(
+        {
+            vol.Required("plan_id"): str,
+            vol.Optional("dry_run", default=False): bool,
+        }
+    )
+    integration = DOMAIN
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
+        if not await _is_admin(hass, llm_context):
+            return _result({"ok": False, "error": "Administrator privileges required."}, error=True)
+        args = tool_input.tool_args
+        found = _store(hass).get_plan(args["plan_id"])
+        if not found:
+            return _result({"ok": False, "error": f"Plan '{args['plan_id']}' not found."}, error=True)
+        out = repair_plan(found["plan"])
+        if not args.get("dry_run", False) and out["repairCount"] > 0:
+            saved = await _store(hass).async_save_draft(args["plan_id"], out["plan"], reason="llm_repair_plan")
+            out["revision"] = saved["revision"]
+        return _result({"ok": True, "repairCount": out["repairCount"], "repairs": out["repairs"], "validation": out["validation"]})
+
+
 class SaveDraftTool(llm.Tool):
     name = "house_control__save_draft"
     title = "Save a floor plan draft"
     annotations = DRAFT_WRITE
-    description = "Validate and save a floor plan JSON into the draft slot (admin only; does not publish live)."
+    description = "Validate and save a full schemaVersion 1.0 floor plan JSON into the draft slot (admin only; pushes live update to HA Studio)."
     parameters = vol.Schema(
         {
             vol.Required("plan_id", description="Plan identifier"): str,
@@ -189,7 +281,7 @@ class ApplyOperationsTool(llm.Tool):
     name = "house_control__apply_operations"
     title = "Apply batch modeling operations to a draft"
     annotations = DRAFT_WRITE
-    description = "Atomically apply a JSON list of modeling operations (add_room, update_room, add_door, add_window, add_furniture, move_furniture, rotate_furniture, resize_furniture, set_floor_material, remove_object) to a draft. Supports dry_run and expected_revision."
+    description = "Atomically apply a JSON array of modeling operations (add_room, update_room, expand_room, add_wall, add_door, add_window, update_opening, add_furniture, move_furniture, rotate_furniture, resize_furniture, clear_furniture, add_device_anchor, set_floor_material, set_theme, calibrate_scale, remove_object) to a draft. Supports dry_run and expected_revision."
     parameters = vol.Schema(
         {
             vol.Required("plan_id", description="Plan identifier"): str,
@@ -226,7 +318,95 @@ class ApplyOperationsTool(llm.Tool):
             saved = await _store(hass).async_save_draft(args["plan_id"], res["plan"], reason="llm_apply_operations")
             res["revision"] = saved["revision"]
             res["revisionId"] = saved["revisionId"]
-        return _result(res)
+        return _result(
+            {
+                "ok": True,
+                "dryRun": res["dryRun"],
+                "revision": res["revision"],
+                "appliedCount": res["appliedCount"],
+                "results": res["results"],
+                "summary": summarize_plan(res["plan"]),
+                "validation": res["validation"],
+            }
+        )
+
+
+class GetTopViewTool(llm.Tool):
+    name = "house_control__get_top_view"
+    title = "Render 2D architectural top view SVG"
+    annotations = READ_ONLY
+    description = "Render a scale-accurate 2D architectural Top View SVG of the floor plan for visual verification against the original image."
+    parameters = vol.Schema(
+        {
+            vol.Required("plan_id"): str,
+            vol.Optional("floor_id"): str,
+            vol.Optional("theme"): str,
+        }
+    )
+    integration = DOMAIN
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
+        args = tool_input.tool_args
+        found = _store(hass).get_plan(args["plan_id"])
+        if not found:
+            return _result({"error": f"Plan '{args['plan_id']}' not found."}, error=True)
+        svg = render_top_view_svg(found["plan"], args.get("floor_id"), args.get("theme"))
+        return _result({"plan_id": args["plan_id"], "source": found["source"], "view": "top", "mimeType": "image/svg+xml", "svg": svg})
+
+
+class GetIsometricViewTool(llm.Tool):
+    name = "house_control__get_isometric_view"
+    title = "Render 3D isometric preview SVG"
+    annotations = READ_ONLY
+    description = "Render an oblique 3D Isometric architectural preview SVG to check proportions, wall heights, and room layout."
+    parameters = vol.Schema(
+        {
+            vol.Required("plan_id"): str,
+            vol.Optional("floor_id"): str,
+            vol.Optional("theme"): str,
+        }
+    )
+    integration = DOMAIN
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
+        args = tool_input.tool_args
+        found = _store(hass).get_plan(args["plan_id"])
+        if not found:
+            return _result({"error": f"Plan '{args['plan_id']}' not found."}, error=True)
+        svg = render_isometric_view_svg(found["plan"], args.get("floor_id"), args.get("theme"))
+        return _result({"plan_id": args["plan_id"], "source": found["source"], "view": "isometric", "mimeType": "image/svg+xml", "svg": svg})
+
+
+class UndoDraftTool(llm.Tool):
+    name = "house_control__undo_draft"
+    title = "Undo last draft edit"
+    annotations = DRAFT_WRITE
+    description = "Roll back the last edit on a floor plan draft (admin only)."
+    parameters = vol.Schema({vol.Required("plan_id"): str})
+    integration = DOMAIN
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
+        if not await _is_admin(hass, llm_context):
+            return _result({"ok": False, "error": "Administrator privileges required."}, error=True)
+        try:
+            res = await _store(hass).async_undo_draft(tool_input.tool_args["plan_id"])
+            return _result({"ok": True, "remainingUndo": res["remainingUndo"], "summary": summarize_plan(res["plan"])})
+        except ValueError as err:
+            return _result({"ok": False, "error": str(err)}, error=True)
+
+
+class DiscardDraftTool(llm.Tool):
+    name = "house_control__discard_draft"
+    title = "Discard active floor plan draft"
+    annotations = DRAFT_WRITE
+    description = "Discard the active draft for a plan without touching the published version (admin only)."
+    parameters = vol.Schema({vol.Required("plan_id"): str})
+    integration = DOMAIN
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
+        if not await _is_admin(hass, llm_context):
+            return _result({"ok": False, "error": "Administrator privileges required."}, error=True)
+        return _result(await _store(hass).async_discard_draft(tool_input.tool_args["plan_id"]))
 
 
 class PublishPlanTool(llm.Tool):
@@ -280,7 +460,7 @@ class SuggestBindingsTool(llm.Tool):
     name = "house_control__suggest_bindings"
     title = "Suggest Home Assistant area and entity bindings"
     annotations = READ_ONLY
-    description = "Match floor plan rooms and device anchors against Home Assistant floors, areas, and entities (suggestions only)."
+    description = "Match floor plan rooms and device anchors against Home Assistant floors, areas, and entities (suggestions only; never activates controls automatically)."
     parameters = vol.Schema({vol.Required("plan_id"): str})
     integration = DOMAIN
 
@@ -291,17 +471,37 @@ class SuggestBindingsTool(llm.Tool):
         return _result(suggest_bindings(found["plan"], read_ha_context(hass)))
 
 
+class GetBindingsTool(llm.Tool):
+    name = "house_control__get_bindings"
+    title = "Get confirmed Home Assistant entity bindings"
+    annotations = READ_ONLY
+    description = "Return the separately stored confirmed Home Assistant area and entity bindings for a plan."
+    parameters = vol.Schema({vol.Required("plan_id"): str})
+    integration = DOMAIN
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
+        return _result(_store(hass).get_bindings(tool_input.tool_args["plan_id"]))
+
+
 TOOLS: list[llm.Tool] = [
     GetGuideTool(),
     ListPlansTool(),
     GetPlanTool(),
+    GetPlanSummaryTool(),
+    CreatePlanTool(),
     ValidatePlanTool(),
+    RepairPlanTool(),
     SaveDraftTool(),
     ApplyOperationsTool(),
+    GetTopViewTool(),
+    GetIsometricViewTool(),
+    UndoDraftTool(),
+    DiscardDraftTool(),
     PublishPlanTool(),
     ListRevisionsTool(),
     RestoreRevisionTool(),
     SuggestBindingsTool(),
+    GetBindingsTool(),
 ]
 
 

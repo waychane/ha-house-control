@@ -1,4 +1,8 @@
-"""Persistent Home Assistant storage for House Control floor plans, drafts, revisions, and entity bindings."""
+"""Persistent Home Assistant storage for House Control floor plans, drafts, revisions, and entity bindings.
+
+Broadcasts `house_control_plan_updated` on `hass.bus` whenever any draft, published plan,
+or binding changes so both the HA Sidebar Studio and `<ha-house-control>` cards auto-refresh live.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +14,14 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from .const import MAX_REVISIONS_PER_PLAN, MAX_UNDO_PER_PLAN, SCHEMA_VERSION, STORAGE_KEY, STORAGE_VERSION
+from .const import (
+    EVENT_PLAN_UPDATED,
+    MAX_REVISIONS_PER_PLAN,
+    MAX_UNDO_PER_PLAN,
+    SCHEMA_VERSION,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+)
 from .validation import sanitize_plan, validate_plan
 
 SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
@@ -25,6 +36,7 @@ class HouseControlStore:
     """Separates published plans, drafts, revision snapshots, undo history, and entity bindings."""
 
     def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._data: dict[str, Any] = {
             "published": {},
@@ -41,8 +53,14 @@ class HouseControlStore:
                 if isinstance(loaded.get(key), dict):
                     self._data[key] = loaded[key]
 
-    async def _async_persist(self) -> None:
+    async def _async_persist(self, plan_id: str | None = None, action: str = "updated") -> None:
         await self._store.async_save(self._data)
+        bus = getattr(self._hass, "bus", None)
+        if bus is not None and hasattr(bus, "async_fire"):
+            bus.async_fire(
+                EVENT_PLAN_UPDATED,
+                {"plan_id": plan_id, "action": action, "timestamp": datetime.now(timezone.utc).isoformat()},
+            )
 
     def list_plans(self) -> list[dict[str, Any]]:
         ids = sorted(set(self._data["published"].keys()) | set(self._data["drafts"].keys()))
@@ -60,6 +78,7 @@ class HouseControlStore:
                     "publishedRevision": (pub.get("metadata") or {}).get("revision") if pub else None,
                     "draftRevision": (draft.get("metadata") or {}).get("revision") if draft else None,
                     "floorCount": len(active.get("floors") or []),
+                    "updatedAt": (active.get("metadata") or {}).get("updatedAt"),
                 }
             )
         return result
@@ -69,14 +88,67 @@ class HouseControlStore:
         draft = self._data["drafts"].get(plan_id)
         pub = self._data["published"].get(plan_id)
         if target == "draft":
-            return {"plan": deepcopy(draft), "source": "draft"} if draft else None
+            return {"plan": deepcopy(draft), "source": "draft", "hasDraft": True, "hasPublished": pub is not None} if draft else None
         if target == "published":
-            return {"plan": deepcopy(pub), "source": "published"} if pub else None
+            return {"plan": deepcopy(pub), "source": "published", "hasDraft": draft is not None, "hasPublished": True} if pub else None
         if draft:
-            return {"plan": deepcopy(draft), "source": "draft"}
+            return {"plan": deepcopy(draft), "source": "draft", "hasDraft": True, "hasPublished": pub is not None}
         if pub:
-            return {"plan": deepcopy(pub), "source": "published"}
+            return {"plan": deepcopy(pub), "source": "published", "hasDraft": False, "hasPublished": True}
         return None
+
+    async def async_create_plan(
+        self,
+        plan_id: str,
+        name: str,
+        *,
+        height: float = 2.8,
+        floor_name: str = "一层",
+        theme: str = "natural",
+    ) -> dict[str, Any]:
+        _assert_safe_id(plan_id)
+        if plan_id in self._data["published"] or plan_id in self._data["drafts"]:
+            raise ValueError(f"Plan '{plan_id}' already exists.")
+        now = datetime.now(timezone.utc).isoformat()
+        plan = {
+            "schemaVersion": SCHEMA_VERSION,
+            "id": plan_id,
+            "name": name or plan_id,
+            "units": "m",
+            "coordinateSystem": {
+                "origin": "north_west",
+                "xAxis": "east",
+                "zAxis": "south",
+                "yAxis": "up",
+                "rotationDirection": "ccw_from_south",
+            },
+            "theme": theme,
+            "camera": {"azimuth": 32, "elevation": 48, "mode": "isometric"},
+            "floors": [
+                {
+                    "id": "floor_1",
+                    "name": floor_name,
+                    "levelIndex": 0,
+                    "height": height,
+                    "rooms": [],
+                    "walls": [],
+                    "openings": [],
+                    "furniture": [],
+                    "deviceAnchors": [],
+                }
+            ],
+            "metadata": {
+                "source": "ha_mcp",
+                "scaleCalibrated": False,
+                "estimatedDimensions": True,
+                "uncertainItems": [],
+                "assumptions": [],
+                "revision": 1,
+                "createdAt": now,
+                "updatedAt": now,
+            },
+        }
+        return await self.async_save_draft(plan_id, plan, reason="create_plan")
 
     async def async_save_draft(self, plan_id: str, raw_plan: dict[str, Any], reason: str = "save_draft") -> dict[str, Any]:
         _assert_safe_id(plan_id)
@@ -99,7 +171,7 @@ class HouseControlStore:
 
         self._data["drafts"][plan_id] = plan
         rev_id = self._record_revision(plan_id, plan, reason)
-        await self._async_persist()
+        await self._async_persist(plan_id, action="draft_saved")
         return {"plan": deepcopy(plan), "revision": meta["revision"], "revisionId": rev_id}
 
     async def async_publish_plan(self, plan_id: str, *, confirm: bool = False) -> dict[str, Any]:
@@ -127,7 +199,7 @@ class HouseControlStore:
         self._data["drafts"].pop(plan_id, None)
         self._data["undo"].pop(plan_id, None)
         rev_id = self._record_revision(plan_id, pub, "publish")
-        await self._async_persist()
+        await self._async_persist(plan_id, action="published")
         return {"published": True, "planId": plan_id, "revision": meta["revision"], "revisionId": rev_id}
 
     async def async_discard_draft(self, plan_id: str) -> dict[str, Any]:
@@ -135,7 +207,7 @@ class HouseControlStore:
         existed = self._data["drafts"].pop(plan_id, None) is not None
         self._data["undo"].pop(plan_id, None)
         if existed:
-            await self._async_persist()
+            await self._async_persist(plan_id, action="draft_discarded")
         return {"discarded": existed, "planId": plan_id}
 
     async def async_undo_draft(self, plan_id: str) -> dict[str, Any]:
@@ -145,7 +217,7 @@ class HouseControlStore:
             raise ValueError(f"No undo history for draft '{plan_id}'.")
         restored = stack.pop()
         self._data["drafts"][plan_id] = restored
-        await self._async_persist()
+        await self._async_persist(plan_id, action="draft_undone")
         return {"plan": deepcopy(restored), "remainingUndo": len(stack)}
 
     def list_revisions(self, plan_id: str) -> list[dict[str, Any]]:
@@ -186,7 +258,7 @@ class HouseControlStore:
             "updatedAt": datetime.now(timezone.utc).isoformat(),
         }
         self._data["bindings"][plan_id] = record
-        await self._async_persist()
+        await self._async_persist(plan_id, action="bindings_saved")
         return deepcopy(record)
 
     def _record_revision(self, plan_id: str, plan: dict[str, Any], reason: str) -> str:
