@@ -65,12 +65,18 @@ HOUSE_CONTROL_MCP_TOKEN="请替换为至少12位强口令" node mcp/server.js --
 
 可直接复制使用的 AI 户型建模与局部修改提示词见 [`src/ai/examples/prompts.md`](src/ai/examples/prompts.md)，AI Agent 技术文档见 [`AI-MODELING.md`](AI-MODELING.md)。
 
-### 3. Home Assistant 安装、升级与卸载
+### 3. Home Assistant 一体化安装、在线更新与卸载
 
-#### 安装前端卡片（`dist/ha-house-control.js`）
-1. 将 `dist/ha-house-control.js` 复制到 HA 的 `/config/www/ha-house-control.js`。
-2. 在 HA「设置 → 仪表盘 → ⋮ → 资源」中添加 `/local/ha-house-control.js?v=0.3.0`（类型选 **JavaScript 模块**）。
-3. 在仪表盘添加卡片：
+#### 推荐：通过 HACS / HA Marketplace 安装 Integration（前后端一体化）
+
+[![在 HACS 中打开 House Control](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)
+
+按 **Integration（集成）** 安装后，集成会自动内置并注册 `<ha-house-control>` 三维卡片资源，无需再单独安装卡片或手动添加 `/local/` 资源 URL。
+
+1. 在 HACS（**⋮ → 自定义仓库**）或 HA Marketplace（**设置 → Marketplace → 从链接添加**）中粘贴 `https://github.com/waychane/ha-house-control`，类型选择 **Integration（集成）**。
+2. 下载 **House Control** 并重启 Home Assistant。
+3. 在「设置 → 设备与服务 → 添加集成」中搜索并添加 **House Control 3D Floor Plan**。
+4. 刷新浏览器，在仪表盘添加 **House Control** 卡片：
 
 ```yaml
 type: custom:ha-house-control
@@ -85,19 +91,14 @@ bindings:
 
 原有 v1 格式的 `plan:` 配置与无绑定 Studio 演示模式保持完全兼容。
 
-#### 安装自定义集成与官方 HA LLM/MCP 工具（`custom_components/house_control`）
-1. 将 `custom_components/house_control` 复制到 `/config/custom_components/house_control`。
-2. 重启 Home Assistant。
-3. 在「设置 → 设备与服务 → 添加集成」中搜索并添加 **House Control 3D Floor Plan**。
-4. 在 Home Assistant 官方 **MCP Server** 集成（`mcp_server`）或 Assist 语音助手设置中勾选 **House Control 3D Floor Plan** API，即可让外部 MCP 客户端直接枚举并调用 `house_control__*` 工具。
+5. 在 Home Assistant 官方 **MCP Server** 集成（`mcp_server`）或 Assist 语音助手设置中勾选 **House Control 3D Floor Plan** API，即可让外部 MCP 客户端直接枚举并调用 `house_control__*` 工具。
 
-#### 升级
-1. 更新 `dist/ha-house-control.js`（并更新仪表盘资源 URL 中的 `?v=` 版本号）及 `custom_components/house_control`。
-2. 重启 Home Assistant 并强制刷新浏览器缓存。保存在 `.storage/house_control.plans` 中的户型数据带 `schemaVersion` 字段，支持未来平滑迁移。
+#### 在线更新
+后续每次发布新的 GitHub Release（例如 `v0.3.1`），Home Assistant 都会在「设置 → 更新」（或 HACS）中自动推送升级提醒。点击一键更新、重启 HA 并刷新浏览器即可同时升级后端集成与内置 3D 前端卡片。
 
 #### 卸载
 1. 在「设置 → 设备与服务」中删除 **House Control 3D Floor Plan** 集成。
-2. 在仪表盘资源中移除 `/local/ha-house-control.js`，并删除 `/config/www/ha-house-control.js` 与 `/config/custom_components/house_control`。
+2. 在 HACS / Marketplace 中卸载 **House Control**（或删除 `/config/custom_components/house_control`）。
 3. 重启 Home Assistant。
 
 ---
