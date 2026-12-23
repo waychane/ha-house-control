@@ -103,9 +103,111 @@ const PANEL_EXTRA_CSS = `
 .rev-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; }
 .draft-banner { background: rgba(168, 111, 60, 0.12); border: 1px solid rgba(168, 111, 60, 0.34); color: var(--text); border-radius: 12px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; word-break: break-word; }
 .menu-btn { display: none; }
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(16, 17, 20, 0.46);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.modal-card {
+  width: min(580px, 100%);
+  max-height: min(86dvh, 720px);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 15px 18px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.modal-head h2 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+.modal-body {
+  padding: 14px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px 15px;
+  border-top: 1px solid var(--border);
+}
+.guide-steps {
+  margin: 0;
+  padding: 10px 12px 10px 26px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.guide-steps li + li { margin-top: 4px; }
+.prompt-area {
+  width: 100%;
+  min-height: 210px;
+  resize: vertical;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.prompt-area:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.radio-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.radio-card {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.radio-card input { margin-top: 2px; accent-color: var(--accent); }
+.radio-card small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.btn.subtle {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  padding: 6px 12px;
+}
+.modal-foot .btn { padding: 7px 14px; font-size: 13px; }
 @media (max-width: 900px) {
   .app { grid-template-columns: 1fr; grid-template-rows: 54% 46%; }
   .menu-btn { display: inline-flex; }
+  .radio-cards { grid-template-columns: 1fr; }
 }
 `;
 
@@ -169,6 +271,10 @@ class HouseControlPanel extends HTMLElement {
     }
     if (this._saveTimer) clearTimeout(this._saveTimer);
     if (this._underlayUrl) URL.revokeObjectURL(this._underlayUrl);
+    if (this._modalEscHandler) {
+      window.removeEventListener('keydown', this._modalEscHandler);
+      this._modalEscHandler = null;
+    }
     this._scene?.dispose();
     this._scene = null;
     this._initialized = false;
@@ -247,6 +353,7 @@ class HouseControlPanel extends HTMLElement {
           <div id="tabBody" style="display:flex;flex-direction:column;gap:12px;"></div>
         </aside>
       </div>
+      <div class="modal-backdrop" id="modalBackdrop" hidden></div>
     </div>`;
 
     this._controller = new CorrectionController(structuredClone(sample100), {
@@ -312,20 +419,7 @@ class HouseControlPanel extends HTMLElement {
       }
       await this._loadHAPlan(val);
     };
-    r.getElementById('newPlanBtn').onclick = async () => {
-      const rawId = prompt(this._tr('输入新户型 ID（字母/数字/下划线，例如 my_home）：', 'Enter new plan ID (e.g. my_home):'), 'my_home');
-      if (!rawId) return;
-      const planId = rawId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, '_');
-      const name = prompt(this._tr('输入户型名称：', 'Enter plan display name:'), this._tr('我的住宅', 'My Home')) || planId;
-      try {
-        await this._hass.callWS({ type: 'house_control/plans/save_draft', plan_id: planId, plan: { ...structuredClone(sample100), id: planId, name } });
-        this._toast(this._tr(`已创建草稿 ${planId}`, `Created draft ${planId}`));
-        await this._refreshPlanList(false);
-        await this._loadHAPlan(planId);
-      } catch (err) {
-        this._toast(err.message || 'Create failed');
-      }
-    };
+    r.getElementById('newPlanBtn').onclick = () => this._openNewPlanModal();
     r.getElementById('viewIsoBtn').onclick = () => this._setView('isometric');
     r.getElementById('viewTopBtn').onclick = () => this._setView('top');
     r.getElementById('resetCamBtn').onclick = () => this._scene?.resetView();
@@ -337,15 +431,7 @@ class HouseControlPanel extends HTMLElement {
     r.querySelectorAll('[data-theme-btn]').forEach((btn) => {
       btn.onclick = () => this._setTheme(btn.dataset.themeBtn);
     });
-    r.getElementById('copyPromptBtn').onclick = async () => {
-      const text = this._zh() ? HA_AI_PROMPT_ZH : HA_AI_PROMPT_EN;
-      try {
-        await navigator.clipboard.writeText(text);
-        this._toast(this._tr('已复制 AI 建模提示词！去发给连接 HA MCP 的 AI 吧', 'Copied AI modeling prompt!'));
-      } catch {
-        prompt(this._tr('请复制以下 AI 提示词：', 'Copy AI prompt:'), text);
-      }
-    };
+    r.getElementById('copyPromptBtn').onclick = () => this._openAiPromptModal();
     r.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.onclick = () => {
         this._tab = btn.dataset.tab;
@@ -353,6 +439,193 @@ class HouseControlPanel extends HTMLElement {
         this._renderSidebar();
       };
     });
+  }
+
+  _closeModal() {
+    const backdrop = this.shadowRoot.getElementById('modalBackdrop');
+    if (!backdrop) return;
+    backdrop.hidden = true;
+    backdrop.replaceChildren();
+    if (this._modalEscHandler) {
+      window.removeEventListener('keydown', this._modalEscHandler);
+      this._modalEscHandler = null;
+    }
+  }
+
+  _openModal(innerHtml) {
+    const backdrop = this.shadowRoot.getElementById('modalBackdrop');
+    if (!backdrop) return null;
+    backdrop.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true">${innerHtml}</div>`;
+    backdrop.hidden = false;
+    backdrop.onclick = (ev) => {
+      if (ev.target === backdrop) this._closeModal();
+    };
+    if (this._modalEscHandler) window.removeEventListener('keydown', this._modalEscHandler);
+    this._modalEscHandler = (ev) => {
+      if (ev.key === 'Escape') this._closeModal();
+    };
+    window.addEventListener('keydown', this._modalEscHandler);
+    const closeBtn = backdrop.querySelector('[data-modal-close]');
+    if (closeBtn) closeBtn.onclick = () => this._closeModal();
+    return backdrop;
+  }
+
+  async _copyText(text, textareaEl = null) {
+    try {
+      if (navigator.clipboard?.writeText && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch { /* fall through to execCommand fallback for plain HTTP HA instances */ }
+    try {
+      const target = textareaEl || document.createElement('textarea');
+      if (!textareaEl) {
+        target.value = text;
+        target.setAttribute('readonly', '');
+        target.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+        this.shadowRoot.appendChild(target);
+      }
+      target.focus();
+      target.select();
+      target.setSelectionRange(0, target.value.length);
+      const ok = document.execCommand('copy');
+      if (!textareaEl) target.remove();
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
+  }
+
+  _buildAiPrompt() {
+    const base = this._zh() ? HA_AI_PROMPT_ZH : HA_AI_PROMPT_EN;
+    if (!this._activePlanId) return base;
+    const targetNote = this._zh()
+      ? `\n\n目标户型 ID：${this._activePlanId}（请直接更新或写入此草稿，无需新建其他 ID）。`
+      : `\n\nTarget plan_id: ${this._activePlanId} (update this draft directly instead of creating another ID).`;
+    return base + targetNote;
+  }
+
+  async _openAiPromptModal() {
+    const text = this._buildAiPrompt();
+    const copiedOnOpen = await this._copyText(text);
+    const badge = copiedOnOpen
+      ? `<span class="badge ok">✓ ${this._tr('已复制到剪贴板', 'Copied to clipboard')}</span>`
+      : `<span class="badge">${this._tr('点击下方按钮复制', 'Click Copy below')}</span>`;
+    const backdrop = this._openModal(`
+      <div class="modal-head">
+        <h2>${this._tr('AI 户型建模提示词', 'AI Floor Plan Modeling Prompt')}</h2>
+        <div class="row">${badge}<button class="btn" data-modal-close type="button" aria-label="Close">✕</button></div>
+      </div>
+      <div class="modal-body">
+        <ol class="guide-steps">
+          <li>${this._tr('在 HA「设置 → 设备与服务」启用官方 <b>Model Context Protocol Server</b>，并勾选 <b>House Control 3D Floor Plan</b>。', 'Enable HA built-in <b>Model Context Protocol Server</b> and allow <b>House Control 3D Floor Plan</b>.')}</li>
+          <li>${this._tr('把下方提示词和你的住宅户型平面图一起发给已连接 HA MCP 的视觉 AI（如 Claude / Cursor / Codex）。', 'Send this prompt with your floor plan image to a vision-capable AI client connected to HA MCP.')}</li>
+          <li>${this._tr('保持当前工作台打开即可实时看到 3D 成型；核对无误后在「校正」点「确认发布」，再到「设备绑定」一键绑灯。', 'Keep this Studio open for live 3D sync; then Publish under Edit and bind lights under Bindings.')}</li>
+        </ol>
+        <textarea class="prompt-area" id="aiPromptArea" spellcheck="false">${esc(text)}</textarea>
+      </div>
+      <div class="modal-foot">
+        <button class="btn subtle" data-modal-close type="button">${this._tr('关闭', 'Close')}</button>
+        <button class="btn primary" id="modalCopyBtn" type="button">${this._tr('一键复制提示词', 'Copy Prompt')}</button>
+      </div>
+    `);
+    if (!backdrop) return;
+    const area = backdrop.querySelector('#aiPromptArea');
+    const copyBtn = backdrop.querySelector('#modalCopyBtn');
+    if (copiedOnOpen) {
+      this._toast(this._tr('已复制 AI 建模提示词！去发给连接 HA MCP 的 AI 吧', 'Copied AI modeling prompt!'));
+    }
+    copyBtn.onclick = async () => {
+      const ok = await this._copyText(area.value, area);
+      if (ok) {
+        copyBtn.textContent = this._tr('✓ 已复制', '✓ Copied');
+        this._toast(this._tr('已复制到剪贴板', 'Copied to clipboard'));
+        setTimeout(() => { copyBtn.textContent = this._tr('一键复制提示词', 'Copy Prompt'); }, 1800);
+      } else {
+        area.focus();
+        area.select();
+        this._toast(this._tr('已全选，请按 Ctrl/Cmd+C 复制', 'Selected all — press Ctrl/Cmd+C'));
+      }
+    };
+  }
+
+  _openNewPlanModal() {
+    const backdrop = this._openModal(`
+      <div class="modal-head">
+        <h2>${this._tr('新建 3D 户型', 'Create New Floor Plan')}</h2>
+        <button class="btn" data-modal-close type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field"><label>${this._tr('户型名称', 'Name')}</label><input class="ctrl" id="newPlanName" type="text" placeholder="${this._tr('例如：我的家 / 杭州湾', 'e.g. My Home')}" value="${this._tr('我的住宅', 'My Home')}"></div>
+        <div class="field"><label>${this._tr('户型 ID', 'Plan ID')}</label><input class="ctrl" id="newPlanId" type="text" placeholder="my_home" value="my_home"></div>
+        <div style="font-size:12px;color:var(--muted)">${this._tr('初始内容', 'Starting Content')}</div>
+        <div class="radio-cards">
+          <label class="radio-card">
+            <input type="radio" name="planSeed" value="blank" checked>
+            <div><b>${this._tr('空白草稿（推荐）', 'Blank Draft (Recommended)')}</b><small>${this._tr('等待 AI 根据你的户型图直接建模，不混入示例家具', 'Ready for AI modeling without sample rooms')}</small></div>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="planSeed" value="sample">
+            <div><b>${this._tr('100㎡ 示例模板', '100㎡ Sample')}</b><small>${this._tr('先体验 3D 编辑、主题切换与灯光绑定效果', 'Explore 3D editing and light bindings')}</small></div>
+          </label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn subtle" data-modal-close type="button">${this._tr('取消', 'Cancel')}</button>
+        <button class="btn primary" id="confirmNewPlanBtn" type="button">${this._tr('创建草稿', 'Create Draft')}</button>
+      </div>
+    `);
+    if (!backdrop) return;
+    const nameIn = backdrop.querySelector('#newPlanName');
+    const idIn = backdrop.querySelector('#newPlanId');
+    const submitBtn = backdrop.querySelector('#confirmNewPlanBtn');
+    idIn.focus();
+    idIn.select();
+    submitBtn.onclick = async () => {
+      const planId = idIn.value.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, '_');
+      const name = nameIn.value.trim() || planId;
+      if (!planId) {
+        this._toast(this._tr('请输入有效的户型 ID', 'Enter a valid plan ID'));
+        return;
+      }
+      const seed = backdrop.querySelector('input[name="planSeed"]:checked')?.value || 'blank';
+      submitBtn.disabled = true;
+      try {
+        if (seed === 'sample') {
+          await this._hass.callWS({ type: 'house_control/plans/save_draft', plan_id: planId, plan: { ...structuredClone(sample100), id: planId, name } });
+        } else {
+          await this._hass.callWS({ type: 'house_control/plans/create', plan_id: planId, name, theme: this._theme });
+        }
+        this._closeModal();
+        this._toast(this._tr(`已创建草稿 ${planId}`, `Created draft ${planId}`));
+        await this._refreshPlanList(false);
+        await this._loadHAPlan(planId);
+      } catch (err) {
+        submitBtn.disabled = false;
+        this._toast(err.message || 'Create failed');
+      }
+    };
+  }
+
+  _openConfirmModal({ title, message, confirmLabel, danger = false, onConfirm }) {
+    const backdrop = this._openModal(`
+      <div class="modal-head">
+        <h2>${esc(title)}</h2>
+        <button class="btn" data-modal-close type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0;font-size:13.5px;line-height:1.55;color:var(--text)">${esc(message)}</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn subtle" data-modal-close type="button">${this._tr('取消', 'Cancel')}</button>
+        <button class="btn ${danger ? 'danger subtle' : 'primary'}" id="modalConfirmOk" type="button">${esc(confirmLabel)}</button>
+      </div>
+    `);
+    if (!backdrop) return;
+    backdrop.querySelector('#modalConfirmOk').onclick = async () => {
+      this._closeModal();
+      await onConfirm();
+    };
   }
 
   _setTheme(theme) {
@@ -596,16 +869,25 @@ class HouseControlPanel extends HTMLElement {
     body.querySelector('#undoBtn').onclick = () => this._controller.undo();
     body.querySelector('#redoBtn').onclick = () => this._controller.redo();
     if (body.querySelector('#publishBtn')) {
-      body.querySelector('#publishBtn').onclick = async () => {
-        if (!confirm(this._tr(`确认将草稿「${this._activePlanId}」发布为正式户型？`, `Publish draft "${this._activePlanId}" live?`))) return;
-        try {
-          await this._hass.callWS({ type: 'house_control/plans/publish', plan_id: this._activePlanId, confirm: true });
-          this._toast(this._tr('已正式发布！仪表盘卡片已同步更新', 'Published live!'));
-          await this._refreshPlanList(false);
-          await this._loadHAPlan(this._activePlanId, { keepCamera: true });
-        } catch (err) {
-          this._toast(err.message || 'Publish failed');
-        }
+      body.querySelector('#publishBtn').onclick = () => {
+        this._openConfirmModal({
+          title: this._tr('确认发布正式户型', 'Publish Floor Plan'),
+          message: this._tr(
+            `确认将草稿「${this._activePlanId}」发布为正式户型？发布后所有引用该户型的仪表盘卡片将自动同步更新。`,
+            `Publish draft "${this._activePlanId}" live? All dashboard cards using this plan will auto-refresh.`,
+          ),
+          confirmLabel: this._tr('确认发布', 'Publish Live'),
+          onConfirm: async () => {
+            try {
+              await this._hass.callWS({ type: 'house_control/plans/publish', plan_id: this._activePlanId, confirm: true });
+              this._toast(this._tr('已正式发布！仪表盘卡片已同步更新', 'Published live!'));
+              await this._refreshPlanList(false);
+              await this._loadHAPlan(this._activePlanId, { keepCamera: true });
+            } catch (err) {
+              this._toast(err.message || 'Publish failed');
+            }
+          },
+        });
       };
     }
     if (body.querySelector('#repairBtn')) {
@@ -615,11 +897,21 @@ class HouseControlPanel extends HTMLElement {
       };
     }
     if (body.querySelector('#discardBtn')) {
-      body.querySelector('#discardBtn').onclick = async () => {
-        if (!confirm(this._tr('确认放弃当前未发布草稿？', 'Discard active draft?'))) return;
-        await this._hass.callWS({ type: 'house_control/plans/discard_draft', plan_id: this._activePlanId });
-        this._toast(this._tr('草稿已放弃', 'Draft discarded'));
-        await this._refreshPlanList(true);
+      body.querySelector('#discardBtn').onclick = () => {
+        this._openConfirmModal({
+          title: this._tr('放弃未发布草稿', 'Discard Draft'),
+          message: this._tr(
+            `确认放弃「${this._activePlanId}」当前的未发布草稿？已发布的正式版本不会受影响。`,
+            `Discard the active draft for "${this._activePlanId}"? Your published plan will not be affected.`,
+          ),
+          confirmLabel: this._tr('确认放弃', 'Discard'),
+          danger: true,
+          onConfirm: async () => {
+            await this._hass.callWS({ type: 'house_control/plans/discard_draft', plan_id: this._activePlanId });
+            this._toast(this._tr('草稿已放弃', 'Draft discarded'));
+            await this._refreshPlanList(true);
+          },
+        });
       };
     }
     if (body.querySelector('#applyAllFloorBtn')) {
