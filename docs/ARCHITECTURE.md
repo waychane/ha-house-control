@@ -71,26 +71,32 @@ This guarantees zero duplicate wall meshes, zero Z-fighting, and full consistenc
 
 ## 4. Home Assistant Custom Integration (`custom_components/house_control/`)
 
-### Official LLM API (`ai_tools.py`)
-Registers `HouseControlLLMAPI(id="house_control")` via `homeassistant.helpers.llm.async_register_api` and implements HA 2026.8+ `async_get_tools`. When users enable Home Assistant's built-in **MCP Server** integration (`mcp_server`) and select the **House Control 3D Floor Plan** LLM API, external MCP clients automatically enumerate and call:
-- `house_control__get_guide`
-- `house_control__list_plans`
-- `house_control__get_plan`
-- `house_control__validate_plan`
-- `house_control__save_draft` *(admin only)*
-- `house_control__apply_operations` *(admin only)*
-- `house_control__publish_plan` *(admin only, requires `confirm: true`)*
-- `house_control__list_revisions`
-- `house_control__restore_revision` *(admin only)*
-- `house_control__suggest_bindings`
+### All-in-One Frontend Registration (`__init__.py`)
+On `async_setup_entry`, the integration serves `custom_components/house_control/frontend/` via `StaticPathConfig` and automatically registers:
+- **`<ha-house-control>` & `<ha-house-control-editor>`** (`ha-house-control.js` via `frontend.add_extra_js_url`) — 3D Dashboard card with zero-YAML visual config editor and live `house_control_plan_updated` refresh.
+- **`<house-control-panel>`** (`ha-house-control-panel.js` via `panel_custom.async_register_panel`, `require_admin=True`, `/house-control`) — Native Home Assistant sidebar 3D Studio with real-time WebSocket sync, draft/publish review, lightweight furniture & room correction, revision rollback, local-only image underlay, one-click HA Area/Entity binding, and one-click AI prompt copy.
 
-### Authenticated WebSocket API (`websocket.py`)
+### Official LLM API (`ai_tools.py` — 18 Tools)
+Registers `HouseControlLLMAPI(id="house_control")` via `homeassistant.helpers.llm.async_register_api` and implements HA 2026.8+ `async_get_tools`. When users enable Home Assistant's built-in **MCP Server** integration (`mcp_server`) and select **House Control 3D Floor Plan**, external MCP clients automatically enumerate and call:
+- **Discovery & Guides**: `house_control__get_guide`, `house_control__list_plans`, `house_control__get_plan`, `house_control__get_plan_summary`
+- **Draft Modeling & Validation**: `house_control__create_plan` *(admin)*, `house_control__validate_plan`, `house_control__repair_plan` *(admin)*, `house_control__save_draft` *(admin)*, `house_control__apply_operations` *(admin, atomic with `expand_room`, `clear_furniture`, `calibrate_scale`, etc.)*
+- **Visual SVG Feedback (`preview.py`, zero-dependency Python)**: `house_control__get_top_view`, `house_control__get_isometric_view`
+- **Draft & Version Control**: `house_control__undo_draft` *(admin)*, `house_control__discard_draft` *(admin)*, `house_control__publish_plan` *(admin, requires `confirm: true`)*, `house_control__list_revisions`, `house_control__restore_revision` *(admin)*
+- **Home Assistant Bindings**: `house_control__suggest_bindings`, `house_control__get_bindings`
+
+### Authenticated WebSocket API & Live Event Bus (`websocket.py`, `storage.py`)
+Every mutation in `HouseControlStore` fires `house_control_plan_updated` (`{ plan_id, action, timestamp }`) on `hass.bus` so both `<house-control-panel>` and `<ha-house-control>` cards auto-refresh in real time.
 - `house_control/plans/list`
-- `house_control/plans/get` (returns plan + separately stored bindings)
+- `house_control/plans/get` (returns plan + separately stored bindings + validation)
+- `house_control/plans/create` *(admin)*
 - `house_control/plans/save_draft` *(admin)*
+- `house_control/plans/discard_draft` *(admin)*
+- `house_control/plans/undo_draft` *(admin)*
+- `house_control/plans/repair` *(admin)*
 - `house_control/plans/publish` *(admin, `confirm: true`)*
 - `house_control/plans/revisions`
 - `house_control/plans/restore` *(admin)*
+- `house_control/ha_context`
 - `house_control/bindings/suggest`
 - `house_control/bindings/save` *(admin)*
 

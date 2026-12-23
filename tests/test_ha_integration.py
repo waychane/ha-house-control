@@ -25,6 +25,7 @@ def _install_ha_mocks() -> None:
     components = types.ModuleType("homeassistant.components")
     ws_api = types.ModuleType("homeassistant.components.websocket_api")
     frontend_mod = types.ModuleType("homeassistant.components.frontend")
+    panel_custom_mod = types.ModuleType("homeassistant.components.panel_custom")
     http_mod = types.ModuleType("homeassistant.components.http")
     config_entries = types.ModuleType("homeassistant.config_entries")
     vol_mod = types.ModuleType("voluptuous")
@@ -32,6 +33,14 @@ def _install_ha_mocks() -> None:
     extra_js_urls: list[str] = []
     frontend_mod.add_extra_js_url = lambda hass, url: extra_js_urls.append(url)
     frontend_mod._urls = extra_js_urls
+
+    registered_panels: list[dict[str, Any]] = []
+
+    async def async_register_panel(hass: Any, **kwargs: Any) -> None:
+        registered_panels.append(kwargs)
+
+    panel_custom_mod.async_register_panel = async_register_panel
+    panel_custom_mod._panels = registered_panels
 
     @dataclass
     class StaticPathConfig:
@@ -49,6 +58,7 @@ def _install_ha_mocks() -> None:
     vol_mod.Required = lambda k, **kw: k
     vol_mod.Optional = lambda k, **kw: k
     vol_mod.In = lambda vals: vals
+    vol_mod.Coerce = lambda t: t
 
     core.HomeAssistant = object
     core.ServiceCall = object
@@ -148,6 +158,7 @@ def _install_ha_mocks() -> None:
     helpers.floor_registry = fr
     components.websocket_api = ws_api
     components.frontend = frontend_mod
+    components.panel_custom = panel_custom_mod
     components.http = http_mod
 
     for name, mod in {
@@ -164,6 +175,7 @@ def _install_ha_mocks() -> None:
         "homeassistant.components": components,
         "homeassistant.components.websocket_api": ws_api,
         "homeassistant.components.frontend": frontend_mod,
+        "homeassistant.components.panel_custom": panel_custom_mod,
         "homeassistant.components.http": http_mod,
         "homeassistant.config_entries": config_entries,
     }.items():
@@ -176,8 +188,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 import custom_components.house_control as hc_integration  # noqa: E402
-from custom_components.house_control import ai_tools, const, matching, storage, validation  # noqa: E402
+from custom_components.house_control import ai_tools, const, matching, preview, storage, validation  # noqa: E402
 from homeassistant.components import frontend as mock_frontend  # noqa: E402
+from homeassistant.components import panel_custom as mock_panel_custom  # noqa: E402
 from homeassistant.helpers import llm as mock_llm  # noqa: E402
 
 
@@ -185,6 +198,8 @@ class MockHass:
     def __init__(self) -> None:
         self.data: dict[str, Any] = {}
         self.static_paths: list[Any] = []
+        self.events: list[tuple[str, dict[str, Any]]] = []
+        self.bus = types.SimpleNamespace(async_fire=self._fire_event)
         self.http = types.SimpleNamespace(async_register_static_paths=self._register_static_paths)
         self.services = types.SimpleNamespace(async_register=lambda *a, **kw: None)
         self.states = types.SimpleNamespace(get=lambda eid: types.SimpleNamespace(name="主卧吸顶灯") if eid == "light.master_main" else None)
@@ -216,6 +231,9 @@ class MockHass:
             }
         )
 
+    def _fire_event(self, event_type: str, event_data: dict[str, Any]) -> None:
+        self.events.append((event_type, event_data))
+
     async def _register_static_paths(self, configs: list[Any]) -> None:
         self.static_paths.extend(configs)
 
@@ -232,6 +250,12 @@ class TestHouseControlHAIntegration(unittest.TestCase):
             plan = json.loads((REPO_ROOT / "examples" / "plans" / fname).read_text(encoding="utf-8"))
             res = validation.validate_plan(plan)
             self.assertTrue(res["valid"], f"{fname} failed validation: {res['errors']}")
+            top_svg = preview.render_top_view_svg(plan)
+            iso_svg = preview.render_isometric_view_svg(plan)
+            self.assertIn("<svg", top_svg)
+            self.assertIn("</svg>", top_svg)
+            self.assertIn("<svg", iso_svg)
+            self.assertIn("</svg>", iso_svg)
 
     def test_llm_api_registration_and_security_flow(self) -> None:
         async def run() -> None:
@@ -241,16 +265,35 @@ class TestHouseControlHAIntegration(unittest.TestCase):
             unreg = ai_tools.async_register_llm_api(hass)
             hass.data[const.DOMAIN] = {"store": store, "unreg_llm": unreg}
 
-            # Verify API is registered for HA Assist & HA MCP Server
+            # Verify API is registered for HA Assist & HA MCP Server with all 18 tools
             self.assertIn(const.LLM_API_ID, mock_llm._registered)
             api = mock_llm._registered[const.LLM_API_ID]
             admin_ctx = mock_llm.LLMContext(context=types.SimpleNamespace(user_id="admin_1"))
             guest_ctx = mock_llm.LLMContext(context=types.SimpleNamespace(user_id="guest_1"))
             inst = await api.async_get_api_instance(admin_ctx)
             tool_map = {t.name: t for t in inst.tools}
-            self.assertIn("house_control__get_guide", tool_map)
-            self.assertIn("house_control__apply_operations", tool_map)
-            self.assertIn("house_control__publish_plan", tool_map)
+            expected_tools = [
+                "house_control__get_guide",
+                "house_control__list_plans",
+                "house_control__get_plan",
+                "house_control__get_plan_summary",
+                "house_control__create_plan",
+                "house_control__validate_plan",
+                "house_control__repair_plan",
+                "house_control__save_draft",
+                "house_control__apply_operations",
+                "house_control__get_top_view",
+                "house_control__get_isometric_view",
+                "house_control__undo_draft",
+                "house_control__discard_draft",
+                "house_control__publish_plan",
+                "house_control__list_revisions",
+                "house_control__restore_revision",
+                "house_control__suggest_bindings",
+                "house_control__get_bindings",
+            ]
+            for name in expected_tools:
+                self.assertIn(name, tool_map, f"Missing LLM tool: {name}")
 
             sample_plan = json.loads((REPO_ROOT / "examples" / "plans" / "apt_50m2.json").read_text(encoding="utf-8"))
 
@@ -262,7 +305,17 @@ class TestHouseControlHAIntegration(unittest.TestCase):
             )
             self.assertTrue(refused.error)
 
-            # Admin saves draft cleanly
+            # Admin creates a fresh plan via LLM tool
+            created = await tool_map["house_control__create_plan"].async_call(
+                hass,
+                mock_llm.ToolInput("house_control__create_plan", {"plan_id": "new_home", "name": "我的新家"}),
+                admin_ctx,
+            )
+            self.assertFalse(created.error)
+            self.assertTrue(created.data["ok"])
+            self.assertEqual(created.data["plan_id"], "new_home")
+
+            # Admin saves draft cleanly and triggers live bus event
             saved = await tool_map["house_control__save_draft"].async_call(
                 hass,
                 mock_llm.ToolInput("house_control__save_draft", {"plan_id": "my_apt", "plan_json": json.dumps(sample_plan)}),
@@ -270,21 +323,69 @@ class TestHouseControlHAIntegration(unittest.TestCase):
             )
             self.assertFalse(saved.error)
             self.assertTrue(saved.data["saved"])
+            self.assertTrue(any(et == const.EVENT_PLAN_UPDATED and ed.get("plan_id") == "my_apt" for et, ed in hass.events))
 
-            # Atomic ops via LLM API
+            # Atomic natural-language ops: rotate furniture, expand room right by 0.3m, calibrate scale
             ops_res = await tool_map["house_control__apply_operations"].async_call(
                 hass,
                 mock_llm.ToolInput(
                     "house_control__apply_operations",
                     {
                         "plan_id": "my_apt",
-                        "operations_json": json.dumps([{"op": "rotate_furniture", "furnitureId": "living_sofa", "delta": 90}]),
+                        "operations_json": json.dumps([
+                            {"op": "rotate_furniture", "furnitureId": "living_sofa", "delta": 90},
+                            {"op": "expand_room", "roomId": "master_bedroom", "direction": "east", "delta": 0.3},
+                            {"op": "set_theme", "theme": "architectural"},
+                        ]),
                     },
                 ),
                 admin_ctx,
             )
             self.assertFalse(ops_res.error)
             self.assertTrue(ops_res.data["ok"])
+
+            # Low-token summary & SVG visual feedback work directly in Python
+            summary = await tool_map["house_control__get_plan_summary"].async_call(
+                hass,
+                mock_llm.ToolInput("house_control__get_plan_summary", {"plan_id": "my_apt"}),
+                admin_ctx,
+            )
+            self.assertFalse(summary.error)
+            self.assertEqual(summary.data["summary"]["theme"], "architectural")
+
+            top_res = await tool_map["house_control__get_top_view"].async_call(
+                hass,
+                mock_llm.ToolInput("house_control__get_top_view", {"plan_id": "my_apt"}),
+                admin_ctx,
+            )
+            self.assertFalse(top_res.error)
+            self.assertIn("<svg", top_res.data["svg"])
+
+            iso_res = await tool_map["house_control__get_isometric_view"].async_call(
+                hass,
+                mock_llm.ToolInput("house_control__get_isometric_view", {"plan_id": "my_apt"}),
+                admin_ctx,
+            )
+            self.assertFalse(iso_res.error)
+            self.assertIn("<svg", iso_res.data["svg"])
+
+            # Undo restores previous draft cleanly
+            undo_res = await tool_map["house_control__undo_draft"].async_call(
+                hass,
+                mock_llm.ToolInput("house_control__undo_draft", {"plan_id": "my_apt"}),
+                admin_ctx,
+            )
+            self.assertFalse(undo_res.error)
+            self.assertTrue(undo_res.data["ok"])
+
+            # Repair plan works on a valid/dirty draft
+            repair_res = await tool_map["house_control__repair_plan"].async_call(
+                hass,
+                mock_llm.ToolInput("house_control__repair_plan", {"plan_id": "my_apt"}),
+                admin_ctx,
+            )
+            self.assertFalse(repair_res.error)
+            self.assertTrue(repair_res.data["validation"]["valid"])
 
             # Publish requires confirm=True
             no_confirm = await tool_map["house_control__publish_plan"].async_call(
@@ -301,6 +402,7 @@ class TestHouseControlHAIntegration(unittest.TestCase):
             )
             self.assertFalse(published.error)
             self.assertTrue(published.data["published"])
+            self.assertTrue(any(et == const.EVENT_PLAN_UPDATED and ed.get("action") == "published" for et, ed in hass.events))
 
             # Bilingual HA registry matching works
             match_res = await tool_map["house_control__suggest_bindings"].async_call(
@@ -317,9 +419,10 @@ class TestHouseControlHAIntegration(unittest.TestCase):
 
         asyncio.run(run())
 
-    def test_setup_entry_registers_frontend_card_once(self) -> None:
+    def test_setup_entry_registers_frontend_card_and_sidebar_panel_once(self) -> None:
         async def run() -> None:
             mock_frontend._urls.clear()
+            mock_panel_custom._panels.clear()
             hass = MockHass()
             entry = object()
 
@@ -329,14 +432,19 @@ class TestHouseControlHAIntegration(unittest.TestCase):
             self.assertEqual(hass.static_paths[0].url_path, const.FRONTEND_URL)
             self.assertEqual(len(mock_frontend._urls), 1)
             self.assertTrue(mock_frontend._urls[0].startswith(f"{const.FRONTEND_URL}/{const.FRONTEND_FILE}?v="))
+            self.assertEqual(len(mock_panel_custom._panels), 1)
+            self.assertEqual(mock_panel_custom._panels[0]["webcomponent_name"], "house-control-panel")
+            self.assertEqual(mock_panel_custom._panels[0]["frontend_url_path"], const.PANEL_URL_PATH)
+            self.assertTrue(mock_panel_custom._panels[0]["require_admin"])
             self.assertIn(const.LLM_API_ID, mock_llm._registered)
 
-            # Unload & reload should not double-register static paths or extra JS URLs
+            # Unload & reload should not double-register static paths, extra JS URLs, or sidebar panel
             await hc_integration.async_unload_entry(hass, entry)
             self.assertNotIn(const.LLM_API_ID, mock_llm._registered)
             await hc_integration.async_setup_entry(hass, entry)
             self.assertEqual(len(hass.static_paths), 1)
             self.assertEqual(len(mock_frontend._urls), 1)
+            self.assertEqual(len(mock_panel_custom._panels), 1)
             self.assertIn(const.LLM_API_ID, mock_llm._registered)
 
             await hc_integration.async_unload_entry(hass, entry)
