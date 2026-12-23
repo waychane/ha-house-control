@@ -8,9 +8,8 @@ This project is an independent adaptation of [House Control by 0xProbability](ht
 
 <!-- ha-marketplace:exclude-start -->
 [![Open House Control in your Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=integration)
-[![Open House Control in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)
 
-Use the **Marketplace** button for Home Assistant 2026.11 or later, or **HACS** on earlier versions (category: **Integration** — bundles both backend and 3D frontend).
+Use the button above for Home Assistant 2026.11 or later. On earlier versions with HACS installed, [open House Control in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration).
 <!-- ha-marketplace:exclude-end -->
 
 <img src="docs/screenshots/apt_100m2_iso.png" width="900" alt="100m² 3-bedroom architectural 3D floor plan in House Control Studio">
@@ -35,12 +34,7 @@ Use the **Marketplace** button for Home Assistant 2026.11 or later, or **HACS** 
 ### Step 1: Install House Control (All-in-One Integration)
 
 <!-- ha-marketplace:exclude-start -->
-[![Open House Control in your Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=integration)
-[![Open House Control in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)
-
-1. Click the **Marketplace** (HA 2026.11+) or **HACS** button above, or manually add:
-   `https://github.com/waychane/ha-house-control`
-   with category **Integration**.
+1. Click the Marketplace button at the top of this page (or [open House Control in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration) on earlier HA versions), or manually add `https://github.com/waychane/ha-house-control` with category **Integration**.
 2. Download / install **House Control** and restart Home Assistant.
 <!-- ha-marketplace:exclude-end -->
 3. Go to **[Settings → Devices & services → Add integration](https://my.home-assistant.io/redirect/config_flow_start/?domain=house_control)** and add **House Control 3D Floor Plan**.

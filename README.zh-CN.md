@@ -8,9 +8,8 @@
 
 <!-- ha-marketplace:exclude-start -->
 [![在你的 Home Assistant 中打开 House Control 的 Marketplace 安装页](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=integration)
-[![在 HACS 中打开 House Control](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)
 
-Home Assistant 2026.11 及以上版本可点击左侧 **Marketplace** 按钮一键安装；旧版 HA 已安装 HACS 的用户请点击右侧 **HACS** 按钮（类型均为 **Integration / 集成**，前后端一体化安装）。
+Home Assistant 2026.11 及以上版本可点击上方按钮一键安装；旧版 HA 已安装 HACS 的用户请使用 [HACS 入口](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)。
 <!-- ha-marketplace:exclude-end -->
 
 <img src="docs/screenshots/apt_100m2_iso.png" width="900" alt="House Control 3D Studio 100㎡ 三室两厅自然原木主题效果">
@@ -35,12 +34,7 @@ Home Assistant 2026.11 及以上版本可点击左侧 **Marketplace** 按钮一�
 ### 第 1 步：安装 House Control（一体化集成）
 
 <!-- ha-marketplace:exclude-start -->
-[![打开 Marketplace 安装页](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=waychane&repository=ha-house-control&category=integration)
-[![在 HACS 中打开 House Control](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)
-
-1. 点击上方 **Marketplace**（HA 2026.11+）或 **HACS** 一键安装按钮；也可以手动在「设置 → Marketplace → 从链接添加」或 HACS（**⋮ → 自定义仓库**）中粘贴：
-   `https://github.com/waychane/ha-house-control`
-   类型选择 **Integration（集成）**。
+1. 点击页面顶部的 Marketplace 一键安装按钮（旧版 HA 请用 [HACS 入口](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)）；也可以手动在「设置 → Marketplace → 从链接添加」或 HACS（**⋮ → 自定义仓库**）中粘贴 `https://github.com/waychane/ha-house-control`，类型选择 **Integration（集成）**。
 2. 下载 / 安装 **House Control** 并重启 Home Assistant。
 <!-- ha-marketplace:exclude-end -->
 3. 前往 **[设置 → 设备与服务 → 添加集成](https://my.home-assistant.io/redirect/config_flow_start/?domain=house_control)**，添加 **House Control 3D Floor Plan**。
