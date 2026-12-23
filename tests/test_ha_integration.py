@@ -24,8 +24,22 @@ def _install_ha_mocks() -> None:
     fr = types.ModuleType("homeassistant.helpers.floor_registry")
     components = types.ModuleType("homeassistant.components")
     ws_api = types.ModuleType("homeassistant.components.websocket_api")
+    frontend_mod = types.ModuleType("homeassistant.components.frontend")
+    http_mod = types.ModuleType("homeassistant.components.http")
     config_entries = types.ModuleType("homeassistant.config_entries")
     vol_mod = types.ModuleType("voluptuous")
+
+    extra_js_urls: list[str] = []
+    frontend_mod.add_extra_js_url = lambda hass, url: extra_js_urls.append(url)
+    frontend_mod._urls = extra_js_urls
+
+    @dataclass
+    class StaticPathConfig:
+        url_path: str
+        path: str
+        cache_headers: bool = True
+
+    http_mod.StaticPathConfig = StaticPathConfig
 
     class _Schema:
         def __init__(self, schema: Any) -> None:
@@ -133,6 +147,8 @@ def _install_ha_mocks() -> None:
     helpers.entity_registry = er
     helpers.floor_registry = fr
     components.websocket_api = ws_api
+    components.frontend = frontend_mod
+    components.http = http_mod
 
     for name, mod in {
         "voluptuous": vol_mod,
@@ -147,6 +163,8 @@ def _install_ha_mocks() -> None:
         "homeassistant.helpers.floor_registry": fr,
         "homeassistant.components": components,
         "homeassistant.components.websocket_api": ws_api,
+        "homeassistant.components.frontend": frontend_mod,
+        "homeassistant.components.http": http_mod,
         "homeassistant.config_entries": config_entries,
     }.items():
         sys.modules[name] = mod
@@ -157,13 +175,18 @@ _install_ha_mocks()
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+import custom_components.house_control as hc_integration  # noqa: E402
 from custom_components.house_control import ai_tools, const, matching, storage, validation  # noqa: E402
+from homeassistant.components import frontend as mock_frontend  # noqa: E402
 from homeassistant.helpers import llm as mock_llm  # noqa: E402
 
 
 class MockHass:
     def __init__(self) -> None:
         self.data: dict[str, Any] = {}
+        self.static_paths: list[Any] = []
+        self.http = types.SimpleNamespace(async_register_static_paths=self._register_static_paths)
+        self.services = types.SimpleNamespace(async_register=lambda *a, **kw: None)
         self.states = types.SimpleNamespace(get=lambda eid: types.SimpleNamespace(name="主卧吸顶灯") if eid == "light.master_main" else None)
         self.auth = types.SimpleNamespace(async_get_user=self._get_user)
         self._users = {
@@ -192,6 +215,12 @@ class MockHass:
                 )
             }
         )
+
+    async def _register_static_paths(self, configs: list[Any]) -> None:
+        self.static_paths.extend(configs)
+
+    async def async_add_executor_job(self, func: Any, *args: Any) -> Any:
+        return func(*args)
 
     async def _get_user(self, uid: str) -> Any:
         return self._users.get(uid)
@@ -285,6 +314,32 @@ class TestHouseControlHAIntegration(unittest.TestCase):
 
             unreg()
             self.assertNotIn(const.LLM_API_ID, mock_llm._registered)
+
+        asyncio.run(run())
+
+    def test_setup_entry_registers_frontend_card_once(self) -> None:
+        async def run() -> None:
+            mock_frontend._urls.clear()
+            hass = MockHass()
+            entry = object()
+
+            ok = await hc_integration.async_setup_entry(hass, entry)
+            self.assertTrue(ok)
+            self.assertEqual(len(hass.static_paths), 1)
+            self.assertEqual(hass.static_paths[0].url_path, const.FRONTEND_URL)
+            self.assertEqual(len(mock_frontend._urls), 1)
+            self.assertTrue(mock_frontend._urls[0].startswith(f"{const.FRONTEND_URL}/{const.FRONTEND_FILE}?v="))
+            self.assertIn(const.LLM_API_ID, mock_llm._registered)
+
+            # Unload & reload should not double-register static paths or extra JS URLs
+            await hc_integration.async_unload_entry(hass, entry)
+            self.assertNotIn(const.LLM_API_ID, mock_llm._registered)
+            await hc_integration.async_setup_entry(hass, entry)
+            self.assertEqual(len(hass.static_paths), 1)
+            self.assertEqual(len(mock_frontend._urls), 1)
+            self.assertIn(const.LLM_API_ID, mock_llm._registered)
+
+            await hc_integration.async_unload_entry(hass, entry)
 
         asyncio.run(run())
 

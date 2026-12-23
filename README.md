@@ -65,19 +65,25 @@ Optional read-only Home Assistant registry bridge (for bilingual room/area match
 
 Copy-pasteable AI prompts for modeling from floor plan images are provided in [`src/ai/examples/prompts.md`](src/ai/examples/prompts.md) and technical agent docs in [`AI-MODELING.md`](AI-MODELING.md).
 
-### 3. Home Assistant Installation, Upgrade & Uninstall
+### 3. Home Assistant Installation, Online Updates & Uninstall
 
-#### Dashboard Card (`dist/ha-house-control.js`)
-1. Copy `dist/ha-house-control.js` to `/config/www/ha-house-control.js`.
-2. In Home Assistant: **Settings → Dashboards → ⋮ → Resources**, add `/local/ha-house-control.js?v=0.3.0` as a **JavaScript module**.
-3. Add a card to any dashboard:
+#### Recommended: All-in-One Installation via HACS / HA Marketplace (Integration)
+
+[![Open House Control in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=waychane&repository=ha-house-control&category=integration)
+
+Installing **House Control** as a single **Integration** automatically bundles and registers the `<ha-house-control>` 3D Dashboard card — no separate Dashboard plugin or manual `/local/` resource URL needed.
+
+1. In HACS (**⋮ → Custom repositories**) or HA Marketplace (**Settings → Marketplace → Add from link**), add `https://github.com/waychane/ha-house-control` with type **Integration**.
+2. Download **House Control** and restart Home Assistant.
+3. Go to **Settings → Devices & services → Add integration → House Control 3D Floor Plan**.
+4. Reload your browser and add the **House Control** card to any dashboard:
 
 ```yaml
 type: custom:ha-house-control
 title: My Home
 theme: natural          # natural | architectural | night
 low_quality: false      # set true for older tablets / low-power devices
-plan_id: my_home        # optional: loads published plan from custom_components/house_control
+plan_id: my_home        # optional: loads published plan from House Control integration
 bindings:
   living.ceiling: light.example_living
   master.ceiling: light.example_master
@@ -85,19 +91,14 @@ bindings:
 
 Legacy v1 `plan:` YAML configs and zero-config Studio demo mode continue to work unchanged.
 
-#### Custom Integration & Official HA MCP Tools (`custom_components/house_control`)
-1. Copy `custom_components/house_control` to `/config/custom_components/house_control`.
-2. Restart Home Assistant.
-3. Go to **Settings → Devices & services → Add integration → House Control 3D Floor Plan**.
-4. To expose House Control tools to external MCP clients through Home Assistant's built-in **MCP Server** integration (`mcp_server`), select the **House Control 3D Floor Plan** LLM API in your MCP Server or Assist agent settings.
+5. To expose House Control tools to external MCP clients via Home Assistant's built-in **MCP Server** integration (`mcp_server`), select **House Control 3D Floor Plan** in your MCP Server or Assist agent LLM API settings.
 
-#### Upgrade
-1. Pull or download the latest release, replace `dist/ha-house-control.js` (increment `?v=` in dashboard resources), and update `custom_components/house_control`.
-2. Restart Home Assistant and clear browser cache. Saved plans in `.storage/house_control.plans` include `schemaVersion` for forward migration.
+#### Online Upgrade
+Whenever a new GitHub Release (e.g. `v0.3.1`) is published, Home Assistant automatically notifies you under **Settings → Updates** (or HACS). Click **Update**, restart Home Assistant, and refresh your browser — both the backend integration and the bundled 3D frontend card update together.
 
 #### Uninstall
-1. Remove the **House Control 3D Floor Plan** integration under **Settings → Devices & services**.
-2. Remove `/local/ha-house-control.js` from Dashboard Resources and delete `/config/www/ha-house-control.js` and `/config/custom_components/house_control`.
+1. Remove **House Control 3D Floor Plan** under **Settings → Devices & services**.
+2. Uninstall **House Control** in HACS / Marketplace (or remove `/config/custom_components/house_control`).
 3. Restart Home Assistant.
 
 ---

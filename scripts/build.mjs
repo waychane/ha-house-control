@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 const read = path => readFileSync(path, 'utf8').trim();
 const notices = [
@@ -33,3 +34,9 @@ await build({
   entryPoints: ['src/editor/studio.js'],
   outfile: 'dist/ha-house-control-studio.js',
 });
+
+// Bundle the Lovelace card inside custom_components/house_control/frontend/
+// so installing the Home Assistant integration automatically registers the 3D card.
+const integrationBundle = 'custom_components/house_control/frontend/ha-house-control.js';
+mkdirSync(dirname(integrationBundle), { recursive: true });
+copyFileSync('dist/ha-house-control.js', integrationBundle);

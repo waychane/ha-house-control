@@ -5,6 +5,9 @@ SCHEMA_VERSION = "1.0"
 STORAGE_VERSION = 1
 STORAGE_KEY = "house_control.plans"
 
+FRONTEND_URL = "/house_control_static"
+FRONTEND_FILE = "ha-house-control.js"
+
 LLM_API_ID = "house_control"
 LLM_API_NAME = "House Control 3D Floor Plan"
 
