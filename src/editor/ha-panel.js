@@ -51,39 +51,60 @@ const PANEL_EXTRA_CSS = `
   display: block;
   height: 100%;
   width: 100%;
+  overflow: hidden;
+  color: var(--text);
 }
 .panel-root {
   height: 100%;
-  min-height: 100dvh;
+  width: 100%;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
 }
-.panel-root[data-theme="architectural"] {
-  --bg: #e9e8e5; --panel: rgba(251, 251, 250, 0.94); --surface: #f4f3f0;
-  --border: rgba(35, 35, 35, 0.11); --text: #1f1f1e; --muted: #6c6b68; --accent: #4d6780;
+.app {
+  width: 100%;
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr) clamp(312px, 26vw, 356px);
 }
-.panel-root[data-theme="night"] {
-  --bg: #17181c; --panel: rgba(30, 31, 36, 0.92); --surface: #26282e;
-  --border: rgba(255, 255, 255, 0.1); --text: #f3f1ec; --muted: #a6a39d; --accent: #d9a76c;
-  --danger: #df7466; --ok: #68b88a;
+.sidebar {
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 14px;
 }
-.app { height: 100%; grid-template-columns: minmax(0, 1fr) 360px; }
-.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--surface); padding: 4px; border-radius: 12px; border: 1px solid var(--border); }
-.tabs button { padding: 6px 4px; font-size: 12px; border-radius: 8px; }
-.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
-.live-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); padding: 4px 8px; }
+.sidebar select.ctrl, .sidebar input.ctrl { width: 100%; }
+.topbar select.ctrl { max-width: 190px; }
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  background: var(--surface);
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.tabs button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 6px 3px;
+  font-size: 11.5px;
+  border-radius: 8px;
+}
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; flex-shrink: 0; }
+.live-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); padding: 4px 8px; white-space: nowrap; }
 .toast { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); z-index: 20; background: var(--text); color: var(--bg); padding: 7px 14px; border-radius: 99px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,0.22); pointer-events: none; transition: opacity 200ms; }
 .underlay-layer { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 2; overflow: hidden; }
 .underlay-layer img { max-width: 82%; max-height: 82%; object-fit: contain; transform-origin: center; }
-.bind-row { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 10px; border: 1px solid var(--border); }
-.bind-row b { font-size: 12.5px; }
+.bind-row { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); }
+.bind-row b { font-size: 12.5px; color: var(--text); }
 .bind-row small { font-size: 11px; color: var(--muted); }
-.rev-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 10px; border: 1px solid var(--border); font-size: 12px; }
-.draft-banner { background: rgba(179, 125, 74, 0.14); border: 1px solid rgba(179, 125, 74, 0.35); border-radius: 12px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; }
+.rev-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; }
+.draft-banner { background: rgba(168, 111, 60, 0.12); border: 1px solid rgba(168, 111, 60, 0.34); color: var(--text); border-radius: 12px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; word-break: break-word; }
 .menu-btn { display: none; }
-@media (max-width: 860px) {
-  .app { grid-template-columns: 1fr; grid-template-rows: 54dvh 46dvh; }
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: 54% 46%; }
   .menu-btn { display: inline-flex; }
 }
 `;

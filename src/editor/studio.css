@@ -1,37 +1,47 @@
 /* Minimalist Scandinavian architectural studio styling (Natural / Architectural / Night) */
-:root {
+:root,
+:host,
+.panel-root {
   --bg: #ece7df;
-  --panel: rgba(252, 250, 246, 0.92);
+  --panel: rgba(252, 250, 246, 0.94);
   --surface: #f7f4ee;
-  --border: rgba(65, 56, 46, 0.11);
+  --border: rgba(65, 56, 46, 0.14);
   --text: #27231e;
-  --muted: #6f675e;
-  --accent: #b37d4a;
+  --muted: #655d54;
+  --accent: #a86f3c;
+  --accent-text: #ffffff;
   --danger: #b54d40;
-  --ok: #3e7a57;
-  --radius: 18px;
+  --ok: #2f6f4c;
+  --radius: 16px;
+  color-scheme: light;
 }
 
-body[data-theme="architectural"] {
+body[data-theme="architectural"],
+.panel-root[data-theme="architectural"] {
   --bg: #e9e8e5;
-  --panel: rgba(251, 251, 250, 0.94);
-  --surface: #f4f3f0;
-  --border: rgba(35, 35, 35, 0.11);
-  --text: #1f1f1e;
-  --muted: #6c6b68;
-  --accent: #4d6780;
+  --panel: rgba(252, 252, 251, 0.96);
+  --surface: #f3f2ef;
+  --border: rgba(35, 35, 35, 0.14);
+  --text: #1c1c1b;
+  --muted: #5d5c59;
+  --accent: #3f5c78;
+  --accent-text: #ffffff;
+  color-scheme: light;
 }
 
-body[data-theme="night"] {
+body[data-theme="night"],
+.panel-root[data-theme="night"] {
   --bg: #17181c;
-  --panel: rgba(30, 31, 36, 0.92);
-  --surface: #26282e;
-  --border: rgba(255, 255, 255, 0.1);
+  --panel: rgba(28, 30, 35, 0.94);
+  --surface: #25272e;
+  --border: rgba(255, 255, 255, 0.13);
   --text: #f3f1ec;
-  --muted: #a6a39d;
+  --muted: #b0ada7;
   --accent: #d9a76c;
-  --danger: #df7466;
+  --accent-text: #181614;
+  --danger: #e47c6e;
   --ok: #68b88a;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -113,30 +123,37 @@ canvas#stage {
 
 button, select, input {
   font: inherit;
-  color: inherit;
+  color: var(--text);
+}
+
+select option {
+  background: var(--surface);
+  color: var(--text);
 }
 
 .btn {
   border: 0;
   background: transparent;
+  color: var(--text);
   padding: 5px 8px;
   border-radius: 9px;
   cursor: pointer;
   font-size: 12px;
-  font-weight: 520;
+  font-weight: 540;
   transition: background 140ms, color 140ms;
   white-space: nowrap;
 }
 
-.btn:hover:not(:disabled) { background: rgba(127, 127, 127, 0.12); }
-.btn:disabled { opacity: 0.4; cursor: default; }
-.btn.active { background: var(--accent); color: #fff; }
-.btn.primary { background: var(--accent); color: #fff; }
+.btn:hover:not(:disabled) { background: rgba(127, 127, 127, 0.15); }
+.btn:disabled { opacity: 0.42; cursor: default; }
+.btn.active { background: var(--accent); color: var(--accent-text); }
+.btn.primary { background: var(--accent); color: var(--accent-text); }
 .btn.danger { color: var(--danger); }
 
 select.ctrl, input.ctrl {
   border: 1px solid var(--border);
   background: var(--surface);
+  color: var(--text);
   border-radius: 10px;
   padding: 6px 9px;
   font-size: 12.5px;
