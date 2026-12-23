@@ -1,0 +1,453 @@
+schemaVersion: '1.0'
+id: apt_50m2
+name: 50㎡ 一室一厅 · Nordic 1BR Apartment
+units: m
+coordinateSystem:
+  origin: north_west
+  xAxis: east
+  zAxis: south
+  yAxis: up
+  rotationDirection: ccw_from_south
+  northAngle: 0
+theme: natural
+camera:
+  azimuth: 32
+  elevation: 48
+  mode: isometric
+floors:
+  - id: floor_1
+    name: 一层
+    levelIndex: 0
+    height: 2.8
+    interiorWallHeight: 2.4
+    rooms:
+      - id: living_room
+        name: 客厅
+        type: living_room
+        polygon:
+          - - 0
+            - 0
+          - - 4.6
+            - 0
+          - - 4.6
+            - 4.8
+          - - 0
+            - 4.8
+        floorMaterial: light_oak
+        wallMaterial: warm_white
+        aliases:
+          - Living Room
+          - 起居室
+      - id: balcony
+        name: 南阳台
+        type: balcony
+        polygon:
+          - - 0
+            - 4.8
+          - - 4.6
+            - 4.8
+          - - 4.6
+            - 6
+          - - 0
+            - 6
+        floorMaterial: decking
+        wallMaterial: warm_white
+        aliases:
+          - Balcony
+      - id: master_bedroom
+        name: 主卧
+        type: master_bedroom
+        polygon:
+          - - 4.6
+            - 0
+          - - 8.4
+            - 0
+          - - 8.4
+            - 3.4
+          - - 4.6
+            - 3.4
+        floorMaterial: light_oak
+        wallMaterial: warm_white
+        aliases:
+          - Master Bedroom
+          - 卧室
+      - id: kitchen
+        name: 厨房
+        type: kitchen
+        polygon:
+          - - 4.6
+            - 3.4
+          - - 6.6
+            - 3.4
+          - - 6.6
+            - 6
+          - - 4.6
+            - 6
+        floorMaterial: tile
+        wallMaterial: ceramic_tile
+        aliases:
+          - Kitchen
+      - id: bathroom
+        name: 卫生间
+        type: bathroom
+        polygon:
+          - - 6.6
+            - 3.4
+          - - 8.4
+            - 3.4
+          - - 8.4
+            - 6
+          - - 6.6
+            - 6
+        floorMaterial: tile
+        wallMaterial: ceramic_tile
+        aliases:
+          - Bathroom
+    walls: []
+    openings:
+      - id: door_entry
+        kind: door
+        subtype: single
+        from:
+          - 0.7
+          - 0
+        to:
+          - 1.65
+          - 0
+        height: 2.15
+        swing: inward_right
+      - id: door_bedroom
+        kind: door
+        subtype: single
+        from:
+          - 4.6
+          - 2.2
+        to:
+          - 4.6
+          - 3.05
+        height: 2.1
+        swing: inward_left
+      - id: door_kitchen
+        kind: door
+        subtype: sliding
+        from:
+          - 4.6
+          - 3.65
+        to:
+          - 4.6
+          - 4.65
+        height: 2.15
+      - id: door_bathroom
+        kind: door
+        subtype: single
+        from:
+          - 6.6
+          - 3.7
+        to:
+          - 6.6
+          - 4.45
+        height: 2.1
+        swing: inward_right
+      - id: door_balcony
+        kind: door
+        subtype: balcony_sliding
+        from:
+          - 0.8
+          - 4.8
+        to:
+          - 3.8
+          - 4.8
+        sillHeight: 0
+        height: 2.35
+      - id: win_living_west
+        kind: window
+        subtype: standard
+        from:
+          - 0
+          - 1.4
+        to:
+          - 0
+          - 3.4
+        sillHeight: 0.85
+        height: 1.45
+      - id: win_bedroom_bay
+        kind: window
+        subtype: bay
+        from:
+          - 5.5
+          - 0
+        to:
+          - 7.5
+          - 0
+        sillHeight: 0.5
+        height: 1.75
+        bayDepth: 0.5
+      - id: win_bath_east
+        kind: window
+        subtype: fixed
+        from:
+          - 8.4
+          - 4.3
+        to:
+          - 8.4
+          - 5.1
+        sillHeight: 1.35
+        height: 0.85
+    furniture:
+      - id: living_rug
+        type: rug
+        roomId: living_room
+        position:
+          - 2.2
+          - 3
+        rotation: 0
+        dimensions:
+          width: 2.5
+          depth: 1.7
+          height: 0.018
+      - id: living_sofa
+        type: sofa
+        roomId: living_room
+        position:
+          - 0.95
+          - 3
+        rotation: 90
+        dimensions:
+          width: 2.2
+          depth: 0.92
+          height: 0.82
+      - id: living_coffee_table
+        type: coffee_table
+        subtype: round
+        roomId: living_room
+        position:
+          - 2.25
+          - 3
+        rotation: 0
+        dimensions:
+          width: 0.88
+          depth: 0.88
+          height: 0.36
+      - id: living_tv_stand
+        type: tv_stand
+        roomId: living_room
+        position:
+          - 4.22
+          - 3
+        rotation: -90
+        dimensions:
+          width: 1.85
+          depth: 0.42
+          height: 0.46
+      - id: living_tv
+        type: tv
+        subtype: wall_mounted
+        roomId: living_room
+        position:
+          - 4.46
+          - 3
+        elevation: 0.95
+        rotation: -90
+        dimensions:
+          width: 1.35
+          depth: 0.06
+          height: 0.78
+      - id: living_lamp
+        type: floor_lamp
+        roomId: living_room
+        position:
+          - 0.55
+          - 1.55
+        rotation: 0
+      - id: living_dining
+        type: dining_table
+        roomId: living_room
+        position:
+          - 2.9
+          - 1
+        rotation: 0
+        dimensions:
+          width: 1.3
+          depth: 0.8
+          height: 0.75
+      - id: living_chair_1
+        type: dining_chair
+        roomId: living_room
+        position:
+          - 2.6
+          - 0.45
+        rotation: 0
+      - id: living_chair_2
+        type: dining_chair
+        roomId: living_room
+        position:
+          - 3.2
+          - 1.55
+        rotation: 180
+      - id: living_ac
+        type: air_conditioner
+        subtype: wall_split
+        roomId: living_room
+        position:
+          - 2.5
+          - 0.16
+        elevation: 2.2
+        rotation: 0
+      - id: balcony_washer
+        type: washing_machine
+        roomId: balcony
+        position:
+          - 4.15
+          - 5.4
+        rotation: -90
+      - id: balcony_vacuum
+        type: robot_vacuum
+        roomId: balcony
+        position:
+          - 0.48
+          - 5.4
+        rotation: 90
+      - id: bed_main
+        type: double_bed
+        roomId: master_bedroom
+        position:
+          - 6.5
+          - 1.65
+        rotation: 0
+        dimensions:
+          width: 1.65
+          depth: 2.08
+          height: 1
+      - id: bed_ns_l
+        type: nightstand
+        roomId: master_bedroom
+        position:
+          - 5.32
+          - 0.85
+        rotation: 0
+      - id: bed_ns_r
+        type: nightstand
+        roomId: master_bedroom
+        position:
+          - 7.68
+          - 0.85
+        rotation: 0
+      - id: bed_wardrobe
+        type: wardrobe
+        roomId: master_bedroom
+        position:
+          - 7.95
+          - 2.3
+        rotation: -90
+        dimensions:
+          width: 1.8
+          depth: 0.58
+          height: 2.25
+      - id: kitchen_cab
+        type: kitchen_cabinet
+        subtype: with_upper
+        roomId: kitchen
+        position:
+          - 6.18
+          - 4.7
+        rotation: -90
+        dimensions:
+          width: 2
+          depth: 0.6
+          height: 0.88
+      - id: kitchen_fridge
+        type: fridge
+        roomId: kitchen
+        position:
+          - 5.1
+          - 5.52
+        rotation: 180
+        dimensions:
+          width: 0.68
+          depth: 0.66
+          height: 1.88
+      - id: bath_vanity
+        type: vanity
+        roomId: bathroom
+        position:
+          - 7.45
+          - 3.72
+        rotation: 0
+        dimensions:
+          width: 0.92
+          depth: 0.48
+          height: 0.84
+      - id: bath_toilet
+        type: toilet
+        roomId: bathroom
+        position:
+          - 7.96
+          - 4.65
+        rotation: -90
+      - id: bath_shower
+        type: shower
+        roomId: bathroom
+        position:
+          - 7.82
+          - 5.42
+        rotation: 180
+        dimensions:
+          width: 0.92
+          depth: 0.92
+          height: 2.02
+    deviceAnchors:
+      - id: living.ceiling
+        name: 客厅主灯
+        kind: light
+        subtype: pendant
+        roomId: living_room
+        position:
+          - 2.3
+          - 2.5
+        elevation: 2.25
+        capabilities:
+          - brightness
+          - temp
+      - id: bedroom.ceiling
+        name: 主卧吸顶灯
+        kind: light
+        subtype: ceiling
+        roomId: master_bedroom
+        position:
+          - 6.5
+          - 1.7
+        elevation: 2.65
+        capabilities:
+          - brightness
+          - temp
+      - id: kitchen.ceiling
+        name: 厨房灯
+        kind: light
+        subtype: ceiling
+        roomId: kitchen
+        position:
+          - 5.6
+          - 4.7
+        elevation: 2.65
+        capabilities:
+          - brightness
+      - id: bath.ceiling
+        name: 卫生间灯
+        kind: light
+        subtype: ceiling
+        roomId: bathroom
+        position:
+          - 7.5
+          - 4.7
+        elevation: 2.65
+        capabilities:
+          - brightness
+metadata:
+  source: fictional_benchmark_50m2
+  scaleCalibrated: true
+  estimatedDimensions: false
+  confidence: 0.98
+  uncertainItems: []
+  assumptions:
+    - Fictional 50.4 m² Nordic minimalist 1-bedroom benchmark apartment.
+  revision: 1

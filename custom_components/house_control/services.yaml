@@ -1,0 +1,24 @@
+validate_plan:
+  name: Validate floor plan
+  description: Validate a stored or inline House Control schemaVersion 1.0 floor plan.
+  fields:
+    plan_id:
+      name: Plan ID
+      description: Identifier of a stored floor plan.
+      selector:
+        text:
+    plan:
+      name: Inline floor plan
+      description: Optional floor plan object to validate directly.
+      selector:
+        object:
+
+discard_draft:
+  name: Discard floor plan draft
+  description: Discard the active draft of a floor plan without touching the published version.
+  fields:
+    plan_id:
+      name: Plan ID
+      required: true
+      selector:
+        text:

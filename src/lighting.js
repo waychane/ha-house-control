@@ -1,5 +1,8 @@
 import { normalize } from '../vendor/house-control/web/src/config.js';
 import studio from '../vendor/house-control/web/public/plans/studio.json' with { type: 'json' };
+import { isV1FloorPlan } from './model/migration.js';
+import { normalizeFloorPlan } from './model/normalization.js';
+import { validateFloorPlan } from './model/validation.js';
 
 const defaultPlan = {
   ...studio,
@@ -25,12 +28,69 @@ const defaultPlan = {
     : { ...l, capabilities: ['brightness'] }),
 };
 
+function adaptV1ModelForLighting(v1Plan) {
+  const validation = validateFloorPlan(v1Plan);
+  if (!validation.valid) {
+    throw Error('Invalid v1 floor plan: ' + validation.errors.map((e) => e.message).join('; '));
+  }
+  const norm = validation.normalized || normalizeFloorPlan(v1Plan);
+  const levels = norm.floors.map((f) => ({
+    id: f.id,
+    name: f.name,
+    wallHeight: f.height,
+    elevation: f.elevation,
+    bounds: f.bounds,
+  }));
+  const rooms = norm.floors.flatMap((f) =>
+    f.rooms.map((r) => ({
+      id: r.id,
+      name: r.name,
+      level: f.id,
+      x: r.bounds.minX,
+      z: r.bounds.minZ,
+      w: r.bounds.width,
+      d: r.bounds.depth,
+      floor: r.floorMaterial,
+    }))
+  );
+  const lights = norm.floors.flatMap((f) =>
+    (f.deviceAnchors || [])
+      .filter((a) => a.kind === 'light')
+      .map((a) => ({
+        id: a.id,
+        name: a.name || a.id,
+        room: a.roomId,
+        type: a.subtype || 'ceiling',
+        pos: a.position,
+        y: a.elevation,
+        rot: a.rotation ?? 0,
+        level: f.id,
+        outlet: false,
+        capabilities: a.capabilities?.length ? [...a.capabilities] : ['brightness'],
+      }))
+  );
+  return {
+    name: norm.name,
+    levels,
+    rooms,
+    lights,
+    furniture: norm.floors.flatMap((f) => f.furniture),
+    bounds: norm.bounds,
+    v1: norm,
+  };
+}
+
 export function prepare(config) {
   const { plan = defaultPlan, bindings = {} } = config;
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) throw Error('Expected a floor plan object');
   if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings)) throw Error('Expected a bindings map');
+
+  const isV1 = isV1FloorPlan(plan);
   // Links in imported plans must never authorize service calls.
-  const model = normalize(structuredClone({ ...plan, acs: [], tvs: [], cameras: [], vacuums: [], scenes: [] }));
+  const model = isV1
+    ? adaptV1ModelForLighting(structuredClone(plan))
+    : normalize(structuredClone({ ...plan, acs: [], tvs: [], cameras: [], vacuums: [], scenes: [] }));
+
   // A plan may omit lamp capabilities. The card learns dimming support
   // from HA and always passes a normalized brightness to the renderer.
   for (const fixture of model.lights) {
@@ -46,7 +106,7 @@ export function prepare(config) {
       throw Error('Expected a light or switch entity for ' + id);
     }
   }
-  return { model, links, demo: links.size === 0, builtin: !config.plan };
+  return { model, links, demo: links.size === 0, builtin: !config.plan, isV1 };
 }
 
 export function readLamp(entity) {
