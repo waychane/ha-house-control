@@ -1,8 +1,5 @@
 node_modules/
-dist/*
-!dist/ha-house-control.js
+.house-control-data/
+__pycache__/
+*.pyc
 .DS_Store
-.env*
-*.log
-*.local.*
-coverage/

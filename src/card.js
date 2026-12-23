@@ -1,4 +1,5 @@
 import { createWorld } from '../vendor/house-control/web/src/three/world.js';
+import { createFloorPlanScene } from './renderer/scene.js';
 import { prepare, readLamp, command, makeStore } from './lighting.js';
 import { interior } from './interior.js';
 import { glyph } from './icons.js';
@@ -21,17 +22,39 @@ class HouseControl extends HTMLElement {
   getCardSize() { return 12; }
 
   setConfig(config) {
+    this.rawConfig = config;
     const prepared = prepare(config);
     this.stop();
     this.plan = prepared;
     this.titleText = config.title;
     this.configLanguage = config.language;
+    this.themeName = config.theme || (prepared.isV1 ? prepared.model.v1.theme : 'night');
+    this.lowQuality = Boolean(config.low_quality);
+    this.viewMode = config.view_mode || 'isometric';
+    this.planId = config.plan_id || null;
+    this.loadedPlanId = null;
     this.store = makeStore(prepared);
     if (this.isConnected) this.start();
   }
 
   set hass(hass) {
     this.home = hass;
+    if (this.planId && this.loadedPlanId !== this.planId && hass?.callWS) {
+      this.loadedPlanId = this.planId;
+      hass.callWS({ type: 'house_control/plans/get', plan_id: this.planId })
+        .then((res) => {
+          if (res?.plan && this.planId === this.loadedPlanId) {
+            const merged = { ...this.rawConfig, plan: res.plan, bindings: res.bindings || this.rawConfig.bindings || {} };
+            const prepared = prepare(merged);
+            this.stop();
+            this.plan = prepared;
+            this.themeName = this.rawConfig.theme || prepared.model.v1?.theme || 'natural';
+            this.store = makeStore(prepared);
+            if (this.isConnected) this.start();
+          }
+        })
+        .catch(() => { /* Keep fallback plan if integration not installed */ });
+    }
     if (!this.tiles) return;
     if (this.chinese !== this.useChinese()) {
       this.stop();
@@ -46,7 +69,8 @@ class HouseControl extends HTMLElement {
     this.observer?.disconnect();
     this.visibility?.disconnect();
     this.world?.dispose();
-    this.world = this.tiles = null;
+    this.v1Unsub?.();
+    this.world = this.v1Unsub = this.tiles = null;
     this.shadowRoot.replaceChildren();
   }
 
@@ -55,7 +79,7 @@ class HouseControl extends HTMLElement {
   }
 
   start() {
-    const { model, links, builtin, demo } = this.plan;
+    const { model, links, builtin, demo, isV1 } = this.plan;
     const root = this.shadowRoot;
     this.chinese = this.useChinese();
     const tr = this.tr = (zh, en) => this.chinese ? zh : en;
@@ -107,7 +131,8 @@ class HouseControl extends HTMLElement {
     for (const level of model.levels) levels.add(new Option(level.name || level.id, level.id));
     levels.onchange = () => {
       this.selectRoom(null);
-      this.world?.setLevel(levels.value);
+      if (isV1) this.world?.setFloor(levels.value);
+      else this.world?.setLevel(levels.value);
       this.updateRooms(levels.value);
     };
     this.tiles = new Map();
@@ -150,24 +175,50 @@ class HouseControl extends HTMLElement {
     const canvas = find('canvas');
     canvas.setAttribute('aria-label', tr('三维户型', '3D floor plan'));
     try {
-      this.world = createWorld(canvas, model, this.store, {
-        background: '#000000', style: interior(builtin),
-        onPick: t => {
-          if (t?.kind === 'light') this.send(t.id);
-          else this.selectRoom(t?.id ?? null);
-        },
-        onHover: t => {
-          this.showHover(t?.id);
-          canvas.title = this.tiles.get(t?.id)?.name ?? '';
-        },
-        onLevel: id => { levels.value = id; },
-      });
-      this.world.setInsets(3, 8);
-      this.observer = new ResizeObserver(() => this.world?.resize());
-      this.observer.observe(canvas);
-      this.visibility = new IntersectionObserver(([entry]) => this.world?.setRunning(entry.isIntersecting));
-      this.visibility.observe(canvas);
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.world.intro();
+      if (isV1) {
+        canvas.style.mixBlendMode = 'normal';
+        canvas.style.maskImage = 'none';
+        const scene = createFloorPlanScene(canvas, model.v1, {
+          theme: this.themeName || 'natural',
+          lowQuality: this.lowQuality,
+          viewMode: this.viewMode,
+          onPick: t => {
+            if (t?.kind === 'room') this.selectRoom(t.id);
+            else if (!t) this.selectRoom(null);
+          },
+          onLightToggle: id => this.send(id),
+          onFloorChange: id => { levels.value = id; },
+        });
+        for (const [id, st] of Object.entries(this.store.state.lights)) scene.setLightState(id, st);
+        this.v1Unsub = this.store.on(({ id }) => {
+          if (id && this.store.state.lights[id]) scene.setLightState(id, this.store.state.lights[id]);
+        });
+        this.world = {
+          focus: target => scene.focusRoom(target?.kind === 'room' ? target.id : null),
+          resetView: () => scene.resetView(),
+          setFloor: id => scene.setFloor(id),
+          dispose: () => scene.dispose(),
+        };
+      } else {
+        this.world = createWorld(canvas, model, this.store, {
+          background: '#000000', style: interior(builtin),
+          onPick: t => {
+            if (t?.kind === 'light') this.send(t.id);
+            else this.selectRoom(t?.id ?? null);
+          },
+          onHover: t => {
+            this.showHover(t?.id);
+            canvas.title = this.tiles.get(t?.id)?.name ?? '';
+          },
+          onLevel: id => { levels.value = id; },
+        });
+        this.world.setInsets(3, 8);
+        this.observer = new ResizeObserver(() => this.world?.resize());
+        this.observer.observe(canvas);
+        this.visibility = new IntersectionObserver(([entry]) => this.world?.setRunning(entry.isIntersecting));
+        this.visibility.observe(canvas);
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) this.world.intro();
+      }
     } catch (error) {
       console.warn('House Control: renderer unavailable', error);
       find('.stage').hidden = reset.hidden = expand.hidden = true;
@@ -177,7 +228,7 @@ class HouseControl extends HTMLElement {
   }
 
   highlight(id, value) {
-    const lamp = this.world?.lights.get(id);
+    const lamp = this.world?.lights?.get(id);
     if (!lamp || lamp.hoverGoal === value) return;
     lamp.hoverGoal = value;
     this.store.update(id, {});

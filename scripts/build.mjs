@@ -10,9 +10,7 @@ const notices = [
   read('node_modules/three/LICENSE'),
 ];
 
-await build({
-  entryPoints: ['src/card.js'],
-  outfile: 'dist/ha-house-control.js',
+const shared = {
   format: 'esm',
   bundle: true,
   loader: { '.css': 'text' },
@@ -22,4 +20,16 @@ await build({
   minify: true,
   legalComments: 'eof',
   logLevel: 'info',
+};
+
+await build({
+  ...shared,
+  entryPoints: ['src/card.js'],
+  outfile: 'dist/ha-house-control.js',
+});
+
+await build({
+  ...shared,
+  entryPoints: ['src/editor/studio.js'],
+  outfile: 'dist/ha-house-control-studio.js',
 });

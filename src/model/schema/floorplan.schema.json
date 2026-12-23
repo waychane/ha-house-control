@@ -1,0 +1,425 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/waychane/ha-house-control/schemas/floorplan-1.0.schema.json",
+  "title": "House Control 3D Floor Plan",
+  "description": "Structured 3D residential floor plan format for AI-assisted modeling, validation, Three.js rendering, and Home Assistant integration. Units are meters; right-handed Y-up coordinate system (X=East, Z=South, Y=Up); rotation in degrees where 0 faces +Z (South), +90 faces +X (East), 180 faces -Z (North), -90 faces -X (West).",
+  "type": "object",
+  "required": ["schemaVersion", "id", "units", "floors"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "id": {
+      "$ref": "#/$defs/Identifier"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "units": {
+      "type": "string",
+      "const": "m"
+    },
+    "coordinateSystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "origin": { "type": "string", "enum": ["north_west", "custom"] },
+        "xAxis": { "type": "string", "const": "east" },
+        "zAxis": { "type": "string", "const": "south" },
+        "yAxis": { "type": "string", "const": "up" },
+        "rotationDirection": { "type": "string", "const": "ccw_from_south" },
+        "northAngle": { "type": "number", "minimum": -360, "maximum": 360 }
+      }
+    },
+    "theme": {
+      "type": "string",
+      "enum": ["natural", "architectural", "night"]
+    },
+    "camera": {
+      "$ref": "#/$defs/Camera"
+    },
+    "materials": {
+      "type": "array",
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/Material" }
+    },
+    "floors": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": { "$ref": "#/$defs/Floor" }
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    }
+  },
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$"
+    },
+    "Point2D": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number", "minimum": -500, "maximum": 500 },
+        { "type": "number", "minimum": -500, "maximum": 500 }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "Point3D": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number", "minimum": -500, "maximum": 500 },
+        { "type": "number", "minimum": -100, "maximum": 100 },
+        { "type": "number", "minimum": -500, "maximum": 500 }
+      ],
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "ColorHex": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "Confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "Camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "azimuth": { "type": "number", "minimum": -360, "maximum": 360 },
+        "elevation": { "type": "number", "minimum": 5, "maximum": 90 },
+        "zoom": { "type": "number", "minimum": 0.25, "maximum": 3 },
+        "mode": { "type": "string", "enum": ["isometric", "top", "perspective"] },
+        "target": { "$ref": "#/$defs/Point3D" }
+      }
+    },
+    "Material": {
+      "type": "object",
+      "required": ["id", "category", "color"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/Identifier" },
+        "name": { "type": "string", "maxLength": 80 },
+        "category": {
+          "type": "string",
+          "enum": ["floor", "wall", "wood", "fabric", "metal", "glass", "stone", "ceramic"]
+        },
+        "color": { "$ref": "#/$defs/ColorHex" },
+        "roughness": { "type": "number", "minimum": 0, "maximum": 1 },
+        "metalness": { "type": "number", "minimum": 0, "maximum": 1 },
+        "pattern": { "type": "string", "enum": ["solid", "planks", "tiles"] }
+      }
+    },
+    "Floor": {
+      "type": "object",
+      "required": ["id", "name", "height", "rooms"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/Identifier" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "levelIndex": { "type": "integer", "minimum": -5, "maximum": 20 },
+        "elevation": { "type": "number", "minimum": -30, "maximum": 100 },
+        "height": { "type": "number", "minimum": 1.5, "maximum": 10 },
+        "interiorWallHeight": { "type": "number", "minimum": 0.3, "maximum": 10 },
+        "slabThickness": { "type": "number", "minimum": 0.05, "maximum": 1.0 },
+        "haFloorId": { "type": ["string", "null"], "maxLength": 120 },
+        "rooms": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/Room" }
+        },
+        "walls": {
+          "type": "array",
+          "maxItems": 1200,
+          "items": { "$ref": "#/$defs/Wall" }
+        },
+        "openings": {
+          "type": "array",
+          "maxItems": 500,
+          "items": { "$ref": "#/$defs/Opening" }
+        },
+        "furniture": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": { "$ref": "#/$defs/Furniture" }
+        },
+        "deviceAnchors": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": { "$ref": "#/$defs/DeviceAnchor" }
+        }
+      }
+    },
+    "Room": {
+      "type": "object",
+      "required": ["id", "name", "polygon"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/Identifier" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "type": {
+          "type": "string",
+          "enum": [
+            "living_room", "dining_room", "kitchen", "open_kitchen",
+            "bedroom", "master_bedroom", "kids_room", "study",
+            "bathroom", "balcony", "hallway", "entryway",
+            "storage", "laundry", "utility", "cloakroom", "other"
+          ]
+        },
+        "polygon": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 128,
+          "items": { "$ref": "#/$defs/Point2D" }
+        },
+        "floorMaterial": { "type": "string", "maxLength": 64 },
+        "wallMaterial": { "type": "string", "maxLength": 64 },
+        "ceilingHeight": { "type": "number", "minimum": 1.5, "maximum": 10 },
+        "openSides": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 127 }
+        },
+        "haAreaId": { "type": ["string", "null"], "maxLength": 120 },
+        "aliases": {
+          "type": "array",
+          "maxItems": 12,
+          "items": { "type": "string", "maxLength": 60 }
+        },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "estimated": { "type": "boolean" },
+        "uncertain": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "Wall": {
+      "type": "object",
+      "required": ["id", "start", "end"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/Identifier" },
+        "start": { "$ref": "#/$defs/Point2D" },
+        "end": { "$ref": "#/$defs/Point2D" },
+        "thickness": { "type": "number", "minimum": 0.04, "maximum": 1.2 },
+        "height": { "type": "number", "minimum": 0.2, "maximum": 10 },
+        "kind": {
+          "type": "string",
+          "enum": ["exterior", "interior", "load_bearing", "partition", "railing", "open"]
+        },
+        "material": { "type": "string", "maxLength": 64 },
+        "rooms": {
+          "type": "array",
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/Identifier" }
+        },
+        "derived": { "type": "boolean" },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "estimated": { "type": "boolean" },
+        "uncertain": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "Opening": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "oneOf": [
+        { "$ref": "#/$defs/Door" },
+        { "$ref": "#/$defs/Window" },
+        { "$ref": "#/$defs/Passage" }
+      ]
+    },
+    "Door": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/Identifier" },
+        "kind": { "const": "door" },
+        "subtype": {
+          "type": "string",
+          "enum": ["single", "double", "sliding", "balcony_sliding", "pocket", "french"]
+        },
+        "wallId": { "$ref": "#/$defs/Identifier" },
+        "offset": { "type": "number", "minimum": 0, "maximum": 500 },
+        "width": { "type": "number", "minimum": 0.4, "maximum": 8 },
+        "from": { "$ref": "#/$defs/Point2D" },
+        "to": { "$ref": "#/$defs/Point2D" },
+        "sillHeight": { "type": "number", "minimum": 0, "maximum": 0.5 },
+        "height": { "type": "number", "minimum": 1.5, "maximum": 4.5 },
+        "swing": { "type": "string", "enum": ["inward_left", "inward_right", "outward_left", "outward_right", "none"] },
+        "material": { "type": "string", "maxLength": 64 },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "estimated": { "type": "boolean" },
+        "uncertain": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "Window": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/Identifier" },
+        "kind": { "const": "window" },
+        "subtype": {
+          "type": "string",
+          "enum": ["standard", "floor_to_ceiling", "bay", "casement", "fixed"]
+        },
+        "wallId": { "$ref": "#/$defs/Identifier" },
+        "offset": { "type": "number", "minimum": 0, "maximum": 500 },
+        "width": { "type": "number", "minimum": 0.3, "maximum": 12 },
+        "from": { "$ref": "#/$defs/Point2D" },
+        "to": { "$ref": "#/$defs/Point2D" },
+        "sillHeight": { "type": "number", "minimum": 0, "maximum": 2.5 },
+        "height": { "type": "number", "minimum": 0.3, "maximum": 5 },
+        "bayDepth": { "type": "number", "minimum": 0.15, "maximum": 1.5 },
+        "material": { "type": "string", "maxLength": 64 },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "estimated": { "type": "boolean" },
+        "uncertain": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "Passage": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/Identifier" },
+        "kind": { "const": "opening" },
+        "subtype": {
+          "type": "string",
+          "enum": ["archway", "open_passage", "pass_through"]
+        },
+        "wallId": { "$ref": "#/$defs/Identifier" },
+        "offset": { "type": "number", "minimum": 0, "maximum": 500 },
+        "width": { "type": "number", "minimum": 0.4, "maximum": 15 },
+        "from": { "$ref": "#/$defs/Point2D" },
+        "to": { "$ref": "#/$defs/Point2D" },
+        "sillHeight": { "type": "number", "minimum": 0, "maximum": 2.0 },
+        "height": { "type": "number", "minimum": 0.5, "maximum": 5 },
+        "material": { "type": "string", "maxLength": 64 },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "estimated": { "type": "boolean" },
+        "uncertain": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "Furniture": {
+      "type": "object",
+      "required": ["id", "type", "position"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/Identifier" },
+        "type": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "subtype": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 80 },
+        "roomId": { "$ref": "#/$defs/Identifier" },
+        "position": { "$ref": "#/$defs/Point2D" },
+        "elevation": { "type": "number", "minimum": 0, "maximum": 8 },
+        "rotation": { "type": "number", "minimum": -360, "maximum": 360 },
+        "dimensions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "width": { "type": "number", "minimum": 0.05, "maximum": 20 },
+            "depth": { "type": "number", "minimum": 0.05, "maximum": 20 },
+            "height": { "type": "number", "minimum": 0.01, "maximum": 10 }
+          }
+        },
+        "material": { "type": "string", "maxLength": 64 },
+        "color": { "$ref": "#/$defs/ColorHex" },
+        "deviceAnchorId": { "$ref": "#/$defs/Identifier" },
+        "tags": {
+          "type": "array",
+          "maxItems": 12,
+          "items": { "type": "string", "maxLength": 40 }
+        },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "estimated": { "type": "boolean" },
+        "uncertain": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "DeviceAnchor": {
+      "type": "object",
+      "required": ["id", "name", "kind", "roomId", "position"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/Identifier" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kind": {
+          "type": "string",
+          "enum": ["light", "switch", "climate", "cover", "sensor", "binary_sensor", "media_player", "vacuum", "camera", "fan"]
+        },
+        "subtype": { "type": "string", "maxLength": 40 },
+        "roomId": { "$ref": "#/$defs/Identifier" },
+        "position": { "$ref": "#/$defs/Point2D" },
+        "elevation": { "type": "number", "minimum": 0, "maximum": 10 },
+        "rotation": { "type": "number", "minimum": -360, "maximum": 360 },
+        "length": { "type": "number", "minimum": 0.1, "maximum": 20 },
+        "capabilities": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "string", "maxLength": 32 }
+        },
+        "suggestedHaEntityId": { "type": ["string", "null"], "maxLength": 128 },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "estimated": { "type": "boolean" },
+        "uncertain": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "Metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "maxLength": 120 },
+        "scaleCalibrated": { "type": "boolean" },
+        "scaleReference": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "description": { "type": "string", "maxLength": 200 },
+            "wallId": { "$ref": "#/$defs/Identifier" },
+            "measuredMeters": { "type": "number", "minimum": 0.1, "maximum": 200 }
+          }
+        },
+        "confidence": { "$ref": "#/$defs/Confidence" },
+        "estimatedDimensions": { "type": "boolean" },
+        "uncertainItems": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "required": ["message"],
+            "additionalProperties": false,
+            "properties": {
+              "objectId": { "type": "string", "maxLength": 64 },
+              "path": { "type": "string", "maxLength": 160 },
+              "message": { "type": "string", "maxLength": 400 },
+              "confidence": { "$ref": "#/$defs/Confidence" }
+            }
+          }
+        },
+        "assumptions": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "string", "maxLength": 400 }
+        },
+        "revision": { "type": "integer", "minimum": 0 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 },
+        "author": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 1000 }
+      }
+    }
+  }
+}

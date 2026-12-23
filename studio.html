@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>House Control · AI 3D 户型建模预览</title>
+  <link rel="stylesheet" href="./src/editor/studio.css">
+</head>
+<body data-theme="natural">
+  <div class="app">
+    <main class="viewport">
+      <div class="topbar">
+        <div class="pill-group">
+          <div class="brand">House Control <small>3D Studio</small></div>
+          <select class="ctrl" id="sampleSelect" aria-label="示例户型 Sample"></select>
+          <select class="ctrl" id="floorSelect" aria-label="楼层 Floor" hidden></select>
+        </div>
+        <div class="pill-group">
+          <button class="btn active" id="viewIsoBtn" type="button">3D 斜俯视</button>
+          <button class="btn" id="viewTopBtn" type="button">俯视图</button>
+          <button class="btn" id="resetCamBtn" type="button">重置视角</button>
+        </div>
+        <div class="pill-group">
+          <button class="btn active" data-theme-btn="natural" type="button">自然原木</button>
+          <button class="btn" data-theme-btn="architectural" type="button">纯白模型</button>
+          <button class="btn" data-theme-btn="night" type="button">夜间模式</button>
+          <button class="btn" id="lowQBtn" type="button" title="低画质省电模式">省电</button>
+        </div>
+      </div>
+
+      <canvas id="stage" aria-label="3D 户型预览"></canvas>
+      <div class="fallback" id="webglFallback" hidden>
+        <div>
+          <h2>WebGL 2 不可用 · 3D Renderer Unavailable</h2>
+          <p>请检查浏览器的 WebGL 2 硬件加速设置。右侧校验与数据导出仍可正常使用。</p>
+        </div>
+      </div>
+
+      <div class="room-bar">
+        <div class="room-chips" id="roomChips"></div>
+      </div>
+    </main>
+
+    <aside class="sidebar">
+      <section class="card">
+        <h3>模型概览 Summary</h3>
+        <div class="stats" id="statsPanel"></div>
+        <div class="row">
+          <button class="btn" id="undoBtn" type="button">撤销 Undo</button>
+          <button class="btn" id="redoBtn" type="button">重做 Redo</button>
+          <button class="btn" id="repairBtn" type="button">自动修复</button>
+        </div>
+      </section>
+
+      <section class="card" id="inspector"></section>
+
+      <section class="card" id="validationPanel"></section>
+
+      <section class="card">
+        <h3>导入与导出 Import / Export</h3>
+        <div class="row">
+          <button class="btn" id="importBtn" type="button">导入 JSON/YAML</button>
+          <button class="btn" id="exportJsonBtn" type="button">导出 JSON</button>
+          <button class="btn" id="exportYamlBtn" type="button">导出 YAML</button>
+          <input type="file" id="fileInput" accept=".json,.yaml,.yml" hidden>
+        </div>
+      </section>
+    </aside>
+  </div>
+  <script type="module" src="./dist/ha-house-control-studio.js"></script>
+</body>
+</html>
