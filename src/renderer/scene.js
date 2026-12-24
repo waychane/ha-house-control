@@ -46,7 +46,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     lowQuality: initialLowQuality = false,
     viewMode: initialViewMode = 'isometric',
     preserveDrawingBuffer = false,
-    editable = false,
+    editable: initialEditable = false,
     onPick = () => {},
     onMoveFurniture = () => {},
     onLightToggle = () => {},
@@ -61,6 +61,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     preserveDrawingBuffer,
   });
   let lowQuality = initialLowQuality;
+  let editable = Boolean(initialEditable);
   renderer.setPixelRatio(lowQuality ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
@@ -642,6 +643,15 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
       selected = sel;
       updateSelectionVisual();
       wake(2);
+    },
+
+    setEditable(flag) {
+      editable = Boolean(flag);
+      if (!editable && selected?.kind === 'furniture') {
+        selected = null;
+        updateSelectionVisual();
+        wake(2);
+      }
     },
 
     setLightState(anchorId, state) {

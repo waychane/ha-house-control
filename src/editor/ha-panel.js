@@ -2,14 +2,15 @@
  * Native Home Assistant Sidebar Panel (`<house-control-panel>`).
  *
  * Registered via `panel_custom.async_register_panel` inside `custom_components/house_control`.
- * Delivers an all-in-one, zero-YAML Path-A workflow inside Home Assistant:
- *  - Live 3D WebGL2 preview with real-time auto-refresh on `house_control_plan_updated` events
- *    whenever an AI client edits a draft via Home Assistant's built-in MCP Server / Assist.
- *  - Draft / Publish confirmation gate, Undo, Discard, Auto-Repair, and Revision Restore.
- *  - Lightweight correction UI (room rename/floor material, furniture drag/move/resize/rotate/delete, scale calibration).
- *  - One-click bilingual HA Area & Entity binding matcher + confirmation UI (no manual YAML!).
- *  - Local-only semi-transparent floor plan image underlay for visual top-view cross-checking.
- *  - One-click Copy AI Prompt tailored for Home Assistant's built-in MCP Server.
+ * Delivers a unified Control ↔ Edit Path-A workflow inside Home Assistant:
+ *  - Opens directly in full-viewport 3D Control Mode with live HA lighting toggles, brightness
+ *    sliders, room filtering, and 3D fixture click control.
+ *  - One-click "Edit Floor Plan" toggles the slide-out editor drawer on the exact same 3D canvas:
+ *    Edit Model (room/furniture/scale/validation), Bindings (HA area & light matcher), History,
+ *    and Floor Plan Underlay / Import-Export.
+ *  - Supports deep links from dashboard cards (`/house-control?plan_id=<id>&mode=edit`).
+ *  - Live auto-refresh on `house_control_plan_updated` events when an AI client edits a draft via
+ *    Home Assistant's built-in MCP Server / Assist, while keeping draft-first publish safety intact.
  */
 
 import studioCss from './studio.css';
@@ -17,6 +18,8 @@ import { FLOOR_MATERIALS, THEMES } from '../model/constants.js';
 import { exportPlanJSON } from '../importers/json.js';
 import { exportPlanYAML, parsePlanAuto } from '../importers/yaml.js';
 import { createFloorPlanScene } from '../renderer/scene.js';
+import { prepare, readLamp, command, makeStore } from '../lighting.js';
+import { glyph } from '../icons.js';
 import { CorrectionController } from './correction.js';
 import sample50 from '../../examples/plans/apt_50m2.json' with { type: 'json' };
 import sample100 from '../../examples/plans/apt_100m2.json' with { type: 'json' };
@@ -35,7 +38,7 @@ const HA_AI_PROMPT_ZH = `请根据我上传的住宅户型平面图，使用 Hom
 3. 调用 house_control__create_plan 创建草稿，然后用 house_control__apply_operations 批量添加房间多边形（相邻房间共享精确边界坐标）、独立隔断、门窗（普通门/推拉门/阳台落地推拉门/普通窗/落地窗/飘窗）和主要简约家具（不要添加不存在的房间或杂物）。
 4. 调用 house_control__validate_plan（必要时调用 house_control__repair_plan）修复所有错误。
 5. 调用 house_control__get_top_view 与原图核对，再调用 house_control__get_isometric_view 检查三维比例。
-6. 向我汇报房间面积与待确认项；我会在 Home Assistant 左侧边栏的 House Control 工作室里实时查看 3D 效果，待我确认后再调用 house_control__publish_plan(confirm=true) 正式发布。`;
+6. 向我汇报房间面积与待确认项；我会在 Home Assistant 左侧边栏的 House Control 中实时查看 3D 效果，待我确认后再调用 house_control__publish_plan(confirm=true) 正式发布。`;
 
 const HA_AI_PROMPT_EN = `Analyze my uploaded residential floor plan image and build a 3D floor plan draft using Home Assistant's House Control tools (house_control__*):
 
@@ -44,7 +47,7 @@ const HA_AI_PROMPT_EN = `Analyze my uploaded residential floor plan image and bu
 3. Call house_control__create_plan, then batch rooms (adjacent rooms share exact boundary coordinates), openings, and essential minimalist furniture via house_control__apply_operations (no invented clutter).
 4. Call house_control__validate_plan (and house_control__repair_plan if needed) until there are 0 errors.
 5. Call house_control__get_top_view and house_control__get_isometric_view to verify layout and proportions.
-6. Summarize room areas and uncertain items. I will inspect the live 3D draft in Home Assistant's House Control sidebar Studio and confirm before you call house_control__publish_plan(confirm=true).`;
+6. Summarize room areas and uncertain items. I will inspect the live 3D draft in Home Assistant's House Control panel and confirm before you call house_control__publish_plan(confirm=true).`;
 
 const PANEL_EXTRA_CSS = `
 :host {
@@ -65,6 +68,14 @@ const PANEL_EXTRA_CSS = `
 .app {
   width: 100%;
   height: 100%;
+}
+.app.mode-control {
+  grid-template-columns: minmax(0, 1fr);
+}
+.app.mode-control .sidebar {
+  display: none;
+}
+.app.mode-edit {
   grid-template-columns: minmax(0, 1fr) clamp(312px, 26vw, 356px);
 }
 .sidebar {
@@ -92,11 +103,138 @@ const PANEL_EXTRA_CSS = `
   font-size: 11.5px;
   border-radius: 8px;
 }
+.tab-intro {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.draft-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  background: rgba(168, 111, 60, 0.14);
+  border: 1px solid rgba(168, 111, 60, 0.34);
+  border-radius: 99px;
+  padding: 4px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.draft-pill:hover {
+  background: rgba(168, 111, 60, 0.22);
+}
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; flex-shrink: 0; }
 .live-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); padding: 4px 8px; white-space: nowrap; }
-.toast { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); z-index: 20; background: var(--text); color: var(--bg); padding: 7px 14px; border-radius: 99px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,0.22); pointer-events: none; transition: opacity 200ms; }
+.toast { position: absolute; bottom: 86px; left: 50%; transform: translateX(-50%); z-index: 20; background: var(--text); color: var(--bg); padding: 7px 14px; border-radius: 99px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,0.22); pointer-events: none; transition: opacity 200ms; }
 .underlay-layer { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 2; overflow: hidden; }
 .underlay-layer img { max-width: 82%; max-height: 82%; object-fit: contain; transform-origin: center; }
+.bottom-dock {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  right: 14px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.light-dock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 6px 8px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+  pointer-events: auto;
+  scrollbar-width: none;
+}
+.light-dock::-webkit-scrollbar { display: none; }
+.light-summary {
+  font-size: 11.5px;
+  color: var(--muted);
+  padding: 0 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.light-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 132px;
+  max-width: 180px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  transition: border-color 140ms, background 140ms;
+  flex-shrink: 0;
+}
+.light-pill.on {
+  border-color: rgba(168, 111, 60, 0.48);
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+}
+.light-pill.unavailable { opacity: 0.52; }
+.light-pill-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.light-pill-btn:disabled { cursor: default; }
+.light-pill-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(127, 127, 127, 0.12);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.light-pill.on .light-pill-icon {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.light-pill-icon svg { width: 15px; height: 15px; display: block; }
+.light-pill-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.light-pill-meta b {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.light-pill-meta small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.light-pill.on .light-pill-meta small { color: var(--accent); font-weight: 560; }
+.light-pill input[type="range"] {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--accent);
+  cursor: ew-resize;
+}
 .bind-row { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); }
 .bind-row b { font-size: 12.5px; color: var(--text); }
 .bind-row small { font-size: 11px; color: var(--muted); }
@@ -205,9 +343,11 @@ const PANEL_EXTRA_CSS = `
 }
 .modal-foot .btn { padding: 7px 14px; font-size: 13px; }
 @media (max-width: 900px) {
-  .app { grid-template-columns: 1fr; grid-template-rows: 54% 46%; }
+  .app.mode-control { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+  .app.mode-edit { grid-template-columns: 1fr; grid-template-rows: 54% 46%; }
   .menu-btn { display: inline-flex; }
   .radio-cards { grid-template-columns: 1fr; }
+  .bottom-dock { bottom: 8px; left: 8px; right: 8px; }
 }
 `;
 
@@ -229,6 +369,7 @@ class HouseControlPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this._hass = null;
+    this._route = null;
     this._unsubEvent = null;
     this._scene = null;
     this._controller = null;
@@ -242,22 +383,37 @@ class HouseControlPanel extends HTMLElement {
     this._suggestions = null;
     this._haContext = { floors: [], areas: [], entities: [] };
     this._revisions = [];
+    this._mode = 'control'; // 'control' | 'edit'
     this._tab = 'edit'; // 'edit' | 'bindings' | 'revisions' | 'tools'
     this._theme = 'natural';
     this._viewMode = 'isometric';
     this._lowQuality = false;
+    this._focusedRoomId = null;
+    this._lightPlan = null;
+    this._lightStore = null;
+    this._lightLastStates = new Map();
     this._underlayUrl = null;
     this._underlayOpacity = 0.35;
     this._underlayScale = 1.0;
     this._saveTimer = null;
     this._toastTimer = null;
     this._initialized = false;
+    this._urlLocationHandler = null;
   }
 
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (first && this.isConnected) this._boot();
+    if (first && this.isConnected) {
+      this._boot();
+    } else if (this._initialized) {
+      this._syncLights();
+    }
+  }
+
+  set route(route) {
+    this._route = route;
+    if (this._initialized) this._applyUrlIntent();
   }
 
   connectedCallback() {
@@ -275,6 +431,11 @@ class HouseControlPanel extends HTMLElement {
       window.removeEventListener('keydown', this._modalEscHandler);
       this._modalEscHandler = null;
     }
+    if (this._urlLocationHandler) {
+      window.removeEventListener('location-changed', this._urlLocationHandler);
+      window.removeEventListener('popstate', this._urlLocationHandler);
+      this._urlLocationHandler = null;
+    }
     this._scene?.dispose();
     this._scene = null;
     this._initialized = false;
@@ -288,6 +449,34 @@ class HouseControlPanel extends HTMLElement {
     return this._zh() ? zh : en;
   }
 
+  _isAdmin() {
+    return this._hass?.user ? Boolean(this._hass.user.is_admin) : true;
+  }
+
+  _readUrlIntent() {
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      return {
+        planId: params.get('plan_id') || null,
+        mode: params.get('mode') === 'edit' ? 'edit' : (params.get('mode') === 'control' ? 'control' : null),
+      };
+    } catch {
+      return { planId: null, mode: null };
+    }
+  }
+
+  async _applyUrlIntent() {
+    const { planId, mode } = this._readUrlIntent();
+    if (planId && planId !== this._activePlanId && this._plans.some((p) => p.id === planId)) {
+      await this._loadHAPlan(planId);
+    }
+    if (mode === 'edit' && this._isAdmin()) {
+      this._setMode('edit');
+    } else if (mode === 'control') {
+      this._setMode('control');
+    }
+  }
+
   _toast(msg) {
     const el = this.shadowRoot.getElementById('toast');
     if (!el) return;
@@ -299,17 +488,21 @@ class HouseControlPanel extends HTMLElement {
 
   async _boot() {
     this._initialized = true;
+    const intent = this._readUrlIntent();
+    this._mode = intent.mode === 'edit' && this._isAdmin() ? 'edit' : 'control';
+
     const root = this.shadowRoot;
     root.innerHTML = `<style>${studioCss}\n${PANEL_EXTRA_CSS}</style>
     <div class="panel-root" id="panelRoot" data-theme="natural">
-      <div class="app">
+      <div class="app mode-${this._mode}" id="appShell">
         <main class="viewport">
           <div class="topbar">
             <div class="pill-group">
               <button class="btn menu-btn" id="haMenuBtn" type="button" aria-label="Menu">☰</button>
-              <div class="brand">House Control <small>Studio</small></div>
+              <div class="brand">House Control <small id="brandMode"></small></div>
               <select class="ctrl" id="planSelect" aria-label="Plan"></select>
-              <button class="btn" id="newPlanBtn" type="button">+ ${this._tr('新建', 'New')}</button>
+              <button class="draft-pill" id="draftIndicator" type="button" hidden>${this._tr('有未发布草稿', 'Unpublished Draft')}</button>
+              <button class="btn" id="newPlanBtn" type="button" hidden>+ ${this._tr('新建', 'New')}</button>
             </div>
             <div class="pill-group">
               <button class="btn active" id="viewIsoBtn" type="button">${this._tr('3D 斜俯视', '3D')}</button>
@@ -320,9 +513,12 @@ class HouseControlPanel extends HTMLElement {
               <button class="btn active" data-theme-btn="natural" type="button">${this._tr('自然', 'Natural')}</button>
               <button class="btn" data-theme-btn="architectural" type="button">${this._tr('纯白', 'White')}</button>
               <button class="btn" data-theme-btn="night" type="button">${this._tr('夜间', 'Night')}</button>
-              <button class="btn" id="lowQBtn" type="button">${this._tr('省电', 'Low-Q')}</button>
-              <button class="btn primary" id="copyPromptBtn" type="button">${this._tr('复制 AI 提示词', 'Copy AI Prompt')}</button>
-              <span class="live-pill"><span class="live-dot"></span>${this._tr('实时同步', 'Live')}</span>
+              <button class="btn" id="lowQBtn" type="button" hidden>${this._tr('省电', 'Low-Q')}</button>
+              <button class="btn" id="copyPromptBtn" type="button" hidden>${this._tr('复制 AI 提示词', 'Copy AI Prompt')}</button>
+              <button class="btn primary" id="enterEditBtn" type="button">${this._tr('✎ 编辑户型', '✎ Edit')}</button>
+              <button class="btn primary" id="donePublishBtn" type="button" hidden>${this._tr('✓ 完成并发布', '✓ Publish')}</button>
+              <button class="btn" id="exitEditBtn" type="button" hidden>${this._tr('完成编辑', 'Done')}</button>
+              <span class="live-pill" id="livePill" hidden><span class="live-dot"></span>${this._tr('实时同步', 'Live')}</span>
             </div>
           </div>
 
@@ -338,17 +534,18 @@ class HouseControlPanel extends HTMLElement {
           </div>
           <div class="toast" id="toast" hidden></div>
 
-          <div class="room-bar">
+          <div class="bottom-dock">
+            <div class="light-dock" id="lightDock" hidden></div>
             <div class="room-chips" id="roomChips"></div>
           </div>
         </main>
 
         <aside class="sidebar">
           <div class="tabs" id="tabBar">
-            <button class="btn active" data-tab="edit" type="button">${this._tr('校正', 'Edit')}</button>
+            <button class="btn active" data-tab="edit" type="button">${this._tr('编辑模型', 'Edit Model')}</button>
             <button class="btn" data-tab="bindings" type="button">${this._tr('设备绑定', 'Bindings')}</button>
             <button class="btn" data-tab="revisions" type="button">${this._tr('版本', 'History')}</button>
-            <button class="btn" data-tab="tools" type="button">${this._tr('底图/导入', 'Tools')}</button>
+            <button class="btn" data-tab="tools" type="button">${this._tr('对照户型图', 'Floor Plan')}</button>
           </div>
           <div id="tabBody" style="display:flex;flex-direction:column;gap:12px;"></div>
         </aside>
@@ -360,13 +557,15 @@ class HouseControlPanel extends HTMLElement {
       onChange: ({ reason, plan, selected }) => {
         if (this._scene && (reason === 'mutate' || reason === 'undo' || reason === 'redo' || reason === 'load')) {
           this._scene.setPlan(plan, { keepCamera: reason !== 'load' });
+          this._rebuildLightState();
         }
-        if (this._scene) this._scene.setSelected(selected);
+        if (this._scene) this._scene.setSelected(this._mode === 'edit' ? selected : null);
         if (reason === 'mutate' || reason === 'undo' || reason === 'redo') {
           this._scheduleAutoSaveDraft();
         }
         this._renderSidebar();
         this._renderRoomChips();
+        this._updateTopbarState();
       },
     });
 
@@ -376,15 +575,27 @@ class HouseControlPanel extends HTMLElement {
         theme: this._theme,
         viewMode: this._viewMode,
         lowQuality: this._lowQuality,
-        editable: true,
+        editable: this._mode === 'edit',
         onPick: (hit) => {
+          if (this._mode === 'control') {
+            if (hit?.kind === 'room') {
+              this._focusRoom(hit.id);
+            } else if (!hit) {
+              this._focusRoom(null);
+            }
+            return;
+          }
           if (hit?.kind === 'room' || hit?.kind === 'furniture') {
             this._controller.select({ kind: hit.kind, id: hit.id });
           } else {
             this._controller.select(null);
           }
         },
+        onLightToggle: (id) => {
+          this._toggleLight(id);
+        },
         onMoveFurniture: ({ id, position }) => {
+          if (this._mode !== 'edit') return;
           this._controller.moveFurniture(id, position);
         },
       });
@@ -394,8 +605,76 @@ class HouseControlPanel extends HTMLElement {
     }
 
     this._wireTopbar();
-    await this._refreshPlanList(true);
+    this._updateTopbarState();
+
+    this._urlLocationHandler = () => this._applyUrlIntent();
+    window.addEventListener('location-changed', this._urlLocationHandler);
+    window.addEventListener('popstate', this._urlLocationHandler);
+
+    await this._refreshPlanList(true, intent.planId);
     await this._subscribeEvents();
+  }
+
+  _setMode(nextMode) {
+    const mode = nextMode === 'edit' && this._isAdmin() ? 'edit' : 'control';
+    if (this._mode === mode && this.shadowRoot.getElementById('appShell')?.classList.contains(`mode-${mode}`)) {
+      this._updateTopbarState();
+      return;
+    }
+    this._mode = mode;
+    const shell = this.shadowRoot.getElementById('appShell');
+    if (shell) {
+      shell.classList.toggle('mode-control', mode === 'control');
+      shell.classList.toggle('mode-edit', mode === 'edit');
+    }
+    this._scene?.setEditable(mode === 'edit');
+    if (mode === 'control') {
+      this._controller?.select(null);
+      this._scene?.setSelected(null);
+    } else {
+      this._renderSidebar();
+    }
+    this._updateTopbarState();
+    this._renderLightDock();
+    this._renderRoomChips();
+    requestAnimationFrame(() => this._scene?.resize());
+  }
+
+  _updateTopbarState() {
+    const r = this.shadowRoot;
+    if (!r) return;
+    const isEdit = this._mode === 'edit';
+    const isAdmin = this._isAdmin();
+    const canPublish = Boolean(this._activePlanId && this._hasDraft);
+
+    const brandMode = r.getElementById('brandMode');
+    if (brandMode) {
+      brandMode.textContent = isEdit ? this._tr('编辑中', 'Editing') : '';
+    }
+    const draftIndicator = r.getElementById('draftIndicator');
+    if (draftIndicator) {
+      draftIndicator.hidden = isEdit || !canPublish || !isAdmin;
+    }
+    const newPlanBtn = r.getElementById('newPlanBtn');
+    if (newPlanBtn) newPlanBtn.hidden = !isEdit;
+    const lowQBtn = r.getElementById('lowQBtn');
+    if (lowQBtn) lowQBtn.hidden = !isEdit;
+    const copyPromptBtn = r.getElementById('copyPromptBtn');
+    if (copyPromptBtn) copyPromptBtn.hidden = !isEdit;
+    const livePill = r.getElementById('livePill');
+    if (livePill) livePill.hidden = !isEdit;
+    const enterEditBtn = r.getElementById('enterEditBtn');
+    if (enterEditBtn) enterEditBtn.hidden = isEdit || !isAdmin;
+    const donePublishBtn = r.getElementById('donePublishBtn');
+    if (donePublishBtn) donePublishBtn.hidden = !(isEdit && canPublish);
+    const exitEditBtn = r.getElementById('exitEditBtn');
+    if (exitEditBtn) {
+      exitEditBtn.hidden = !isEdit;
+      exitEditBtn.textContent = canPublish
+        ? this._tr('退出编辑', 'Exit')
+        : this._tr('✓ 完成编辑', '✓ Done');
+      exitEditBtn.classList.toggle('primary', !canPublish);
+    }
   }
 
   _wireTopbar() {
@@ -413,16 +692,28 @@ class HouseControlPanel extends HTMLElement {
           this._planSource = 'template';
           this._hasDraft = false;
           this._hasPublished = false;
+          this._bindings = {};
+          this._areaBindings = {};
+          this._focusedRoomId = null;
           this._controller.setPlan(structuredClone(tpl.plan));
         }
         return;
       }
       await this._loadHAPlan(val);
     };
+    r.getElementById('draftIndicator').onclick = () => this._setMode('edit');
+    r.getElementById('enterEditBtn').onclick = () => this._setMode('edit');
+    r.getElementById('exitEditBtn').onclick = () => this._setMode('control');
+    r.getElementById('donePublishBtn').onclick = () => this._confirmPublish({ exitAfterPublish: true });
     r.getElementById('newPlanBtn').onclick = () => this._openNewPlanModal();
     r.getElementById('viewIsoBtn').onclick = () => this._setView('isometric');
     r.getElementById('viewTopBtn').onclick = () => this._setView('top');
-    r.getElementById('resetCamBtn').onclick = () => this._scene?.resetView();
+    r.getElementById('resetCamBtn').onclick = () => {
+      this._focusedRoomId = null;
+      this._scene?.resetView();
+      this._renderLightDock();
+      this._renderRoomChips();
+    };
     r.getElementById('lowQBtn').onclick = () => {
       this._lowQuality = !this._lowQuality;
       this._scene?.setLowQuality(this._lowQuality);
@@ -439,6 +730,135 @@ class HouseControlPanel extends HTMLElement {
         this._renderSidebar();
       };
     });
+  }
+
+  _focusRoom(roomId) {
+    this._focusedRoomId = roomId || null;
+    this._scene?.focusRoom(this._focusedRoomId);
+    this._renderRoomChips();
+    this._renderLightDock();
+  }
+
+  _rebuildLightState() {
+    if (!this._controller?.plan) return;
+    this._lightPlan = prepare({ plan: this._controller.plan, bindings: this._bindings || {} });
+    this._lightStore = makeStore(this._lightPlan);
+    this._lightLastStates.clear();
+    this._syncLights(true);
+  }
+
+  _syncLights(forceRender = false) {
+    if (!this._lightPlan || !this._lightStore) return;
+    const { links, demo, model } = this._lightPlan;
+    const online = Boolean(this._hass && this._hass.connected !== false && this._hass.connection?.connected !== false);
+    let changed = forceRender;
+
+    for (const lamp of model.lights) {
+      if (demo) {
+        const st = this._lightStore.state.lights[lamp.id];
+        if (st && forceRender) this._scene?.setLightState(lamp.id, st);
+        continue;
+      }
+      if (!links.has(lamp.id)) continue;
+      const entity = online ? this._hass?.states?.[links.get(lamp.id)] : undefined;
+      if (forceRender || this._lightLastStates.get(lamp.id) !== entity) {
+        this._lightLastStates.set(lamp.id, entity);
+        const next = readLamp(entity);
+        this._lightStore.update(lamp.id, next);
+        this._scene?.setLightState(lamp.id, this._lightStore.state.lights[lamp.id]);
+        changed = true;
+      }
+    }
+    if (changed) this._renderLightDock();
+  }
+
+  async _toggleLight(anchorId, percent) {
+    if (!this._lightPlan || !this._lightStore) return;
+    if (this._lightPlan.demo || !this._lightPlan.links.has(anchorId)) {
+      const lamp = this._lightStore.state.lights[anchorId];
+      if (!lamp) return;
+      this._lightStore.update(anchorId, percent === undefined ? { on: !lamp.on } : { brightness: percent / 100 });
+      this._scene?.setLightState(anchorId, this._lightStore.state.lights[anchorId]);
+      this._renderLightDock();
+      return;
+    }
+    try {
+      await command(this._hass, this._lightPlan.links, anchorId, percent);
+    } catch (err) {
+      this._toast(err?.message || this._tr('灯光控制失败，请检查设备权限', 'Light control failed'));
+    }
+  }
+
+  _renderLightDock() {
+    const dock = this.shadowRoot.getElementById('lightDock');
+    if (!dock) return;
+    if (this._mode !== 'control' || !this._lightPlan || !this._lightStore) {
+      dock.hidden = true;
+      return;
+    }
+    const { model, links, demo } = this._lightPlan;
+    const floorId = this._scene?.floorId || model.levels[0]?.id;
+    const visibleLights = model.lights.filter((lamp) => {
+      if (!demo && !links.has(lamp.id)) return false;
+      if (floorId && lamp.level && lamp.level !== floorId) return false;
+      if (this._focusedRoomId && lamp.room !== this._focusedRoomId) return false;
+      return true;
+    });
+
+    if (!visibleLights.length) {
+      dock.hidden = true;
+      return;
+    }
+
+    dock.hidden = false;
+    dock.replaceChildren();
+
+    const activeCount = visibleLights.filter((l) => this._lightStore.state.lights[l.id]?.on).length;
+    const summary = document.createElement('span');
+    summary.className = 'light-summary';
+    summary.textContent = activeCount > 0
+      ? this._tr(`${activeCount} 盏灯亮着`, `${activeCount} on`)
+      : this._tr('未开灯', 'All off');
+    dock.append(summary);
+
+    for (const lamp of visibleLights) {
+      const st = this._lightStore.state.lights[lamp.id];
+      if (!st) continue;
+      const dim = st.dimmable && (demo || links.get(lamp.id)?.startsWith('light.'));
+      const pct = Math.max(1, Math.round((st.brightness ?? 1) * 100));
+      const pill = document.createElement('div');
+      pill.className = `light-pill${st.on ? ' on' : ''}${st.available ? '' : ' unavailable'}`;
+
+      const stateText = !st.available
+        ? this._tr('不可用', 'Unavailable')
+        : (!st.on ? this._tr('已关闭', 'Off') : (dim ? `${pct}%` : this._tr('已打开', 'On')));
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'light-pill-btn';
+      btn.disabled = !st.available;
+      btn.innerHTML = `<span class="light-pill-icon">${glyph(lamp.type || 'bulb')}</span>
+        <span class="light-pill-meta"><b>${esc(lamp.name || lamp.id)}</b><small>${esc(stateText)}</small></span>`;
+      btn.onclick = () => this._toggleLight(lamp.id);
+      pill.append(btn);
+
+      if (dim && st.on && st.available) {
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.min = '1';
+        slider.max = '100';
+        slider.value = String(pct);
+        slider.setAttribute('aria-label', `${lamp.name || lamp.id} ${this._tr('亮度', 'brightness')}`);
+        const metaSmall = btn.querySelector('small');
+        slider.oninput = () => {
+          if (metaSmall) metaSmall.textContent = `${slider.value}%`;
+        };
+        slider.onchange = () => this._toggleLight(lamp.id, slider.valueAsNumber);
+        pill.append(slider);
+      }
+
+      dock.append(pill);
+    }
   }
 
   _closeModal() {
@@ -520,7 +940,7 @@ class HouseControlPanel extends HTMLElement {
         <ol class="guide-steps">
           <li>${this._tr('在 HA「设置 → 设备与服务」启用官方 <b>Model Context Protocol Server</b>，并勾选 <b>House Control 3D Floor Plan</b>。', 'Enable HA built-in <b>Model Context Protocol Server</b> and allow <b>House Control 3D Floor Plan</b>.')}</li>
           <li>${this._tr('把下方提示词和你的住宅户型平面图一起发给已连接 HA MCP 的视觉 AI（如 Claude / Cursor / Codex）。', 'Send this prompt with your floor plan image to a vision-capable AI client connected to HA MCP.')}</li>
-          <li>${this._tr('保持当前工作台打开即可实时看到 3D 成型；核对无误后在「校正」点「确认发布」，再到「设备绑定」一键绑灯。', 'Keep this Studio open for live 3D sync; then Publish under Edit and bind lights under Bindings.')}</li>
+          <li>${this._tr('保持当前页面打开即可实时看到 3D 成型；核对无误后点击「完成并发布」，再到「设备绑定」一键绑灯。', 'Keep this view open for live 3D sync; then click Publish and bind lights under Bindings.')}</li>
         </ol>
         <textarea class="prompt-area" id="aiPromptArea" spellcheck="false">${esc(text)}</textarea>
       </div>
@@ -600,6 +1020,7 @@ class HouseControlPanel extends HTMLElement {
         this._toast(this._tr(`已创建草稿 ${planId}`, `Created draft ${planId}`));
         await this._refreshPlanList(false);
         await this._loadHAPlan(planId);
+        this._setMode('edit');
       } catch (err) {
         submitBtn.disabled = false;
         this._toast(err.message || 'Create failed');
@@ -626,6 +1047,29 @@ class HouseControlPanel extends HTMLElement {
       this._closeModal();
       await onConfirm();
     };
+  }
+
+  _confirmPublish({ exitAfterPublish = false } = {}) {
+    if (!this._activePlanId || !this._hasDraft) return;
+    this._openConfirmModal({
+      title: this._tr('确认发布正式户型', 'Publish Floor Plan'),
+      message: this._tr(
+        `确认将草稿「${this._activePlanId}」发布为正式户型？发布后所有引用该户型的仪表盘卡片将自动同步更新。`,
+        `Publish draft "${this._activePlanId}" live? All dashboard cards using this plan will auto-refresh.`,
+      ),
+      confirmLabel: this._tr('确认发布', 'Publish Live'),
+      onConfirm: async () => {
+        try {
+          await this._hass.callWS({ type: 'house_control/plans/publish', plan_id: this._activePlanId, confirm: true });
+          this._toast(this._tr('已正式发布！仪表盘卡片已同步更新', 'Published live!'));
+          await this._refreshPlanList(false);
+          await this._loadHAPlan(this._activePlanId, { keepCamera: true });
+          if (exitAfterPublish) this._setMode('control');
+        } catch (err) {
+          this._toast(err.message || 'Publish failed');
+        }
+      },
+    });
   }
 
   _setTheme(theme) {
@@ -658,7 +1102,7 @@ class HouseControlPanel extends HTMLElement {
     } catch { /* ignore if connection unavailable */ }
   }
 
-  async _refreshPlanList(autoLoadFirst = false) {
+  async _refreshPlanList(autoLoadFirst = false, preferredPlanId = null) {
     try {
       const [plansRes, ctxRes] = await Promise.all([
         this._hass.callWS({ type: 'house_control/plans/list' }),
@@ -680,7 +1124,9 @@ class HouseControlPanel extends HTMLElement {
       sel.add(new Option(t.label, `template:${k}`));
     }
 
-    if (autoLoadFirst && this._plans.length > 0) {
+    if (autoLoadFirst && preferredPlanId && this._plans.some((p) => p.id === preferredPlanId)) {
+      await this._loadHAPlan(preferredPlanId);
+    } else if (autoLoadFirst && this._plans.length > 0) {
       await this._loadHAPlan(this._plans[0].id);
     } else if (this._activePlanId && this._plans.some((p) => p.id === this._activePlanId)) {
       sel.value = this._activePlanId;
@@ -690,6 +1136,7 @@ class HouseControlPanel extends HTMLElement {
     }
     this._renderSidebar();
     this._renderRoomChips();
+    this._updateTopbarState();
   }
 
   async _loadHAPlan(planId, { keepCamera = false } = {}) {
@@ -702,13 +1149,16 @@ class HouseControlPanel extends HTMLElement {
       this._bindings = res.bindings || {};
       this._areaBindings = res.areaBindings || {};
       this._suggestions = null;
+      this._focusedRoomId = null;
       this.shadowRoot.getElementById('planSelect').value = planId;
       this._controller.setPlan(res.plan, { resetHistory: !keepCamera });
       if (keepCamera && this._scene) this._scene.setPlan(res.plan, { keepCamera: true });
       const revRes = await this._hass.callWS({ type: 'house_control/plans/revisions', plan_id: planId });
       this._revisions = revRes?.revisions || [];
+      this._rebuildLightState();
       this._renderSidebar();
       this._renderRoomChips();
+      this._updateTopbarState();
     } catch (err) {
       this._toast(err.message || `Failed to load ${planId}`);
     }
@@ -726,6 +1176,8 @@ class HouseControlPanel extends HTMLElement {
         });
         this._hasDraft = true;
         this._planSource = 'draft';
+        this._updateTopbarState();
+        this._renderSidebar();
         this._toast(this._tr('修改已自动保存至草稿', 'Saved changes to draft'));
       } catch (err) {
         this._toast(err.message || 'Save failed');
@@ -737,20 +1189,38 @@ class HouseControlPanel extends HTMLElement {
     const chips = this.shadowRoot.getElementById('roomChips');
     if (!chips || !this._controller) return;
     chips.replaceChildren();
+    const isAllActive = this._mode === 'control'
+      ? !this._focusedRoomId
+      : !this._controller.selected;
     const allBtn = document.createElement('button');
-    allBtn.className = 'btn';
+    allBtn.className = 'btn' + (isAllActive ? ' active' : '');
     allBtn.textContent = this._tr('全部', 'All');
-    allBtn.onclick = () => { this._scene?.focusRoom(null); this._controller.select(null); };
+    allBtn.onclick = () => {
+      this._focusedRoomId = null;
+      this._scene?.focusRoom(null);
+      if (this._mode === 'edit') this._controller.select(null);
+      else {
+        this._renderRoomChips();
+        this._renderLightDock();
+      }
+    };
     chips.append(allBtn);
 
     const floor = this._controller.plan.floors?.[0];
     for (const r of floor?.rooms || []) {
+      const active = this._mode === 'control'
+        ? this._focusedRoomId === r.id
+        : (this._controller.selected?.kind === 'room' && this._controller.selected.id === r.id);
       const btn = document.createElement('button');
-      btn.className = 'btn' + (this._controller.selected?.kind === 'room' && this._controller.selected.id === r.id ? ' active' : '');
+      btn.className = 'btn' + (active ? ' active' : '');
       btn.textContent = r.name;
       btn.onclick = () => {
-        this._scene?.focusRoom(r.id);
-        this._controller.select({ kind: 'room', id: r.id });
+        if (this._mode === 'control') {
+          this._focusRoom(r.id);
+        } else {
+          this._scene?.focusRoom(r.id);
+          this._controller.select({ kind: 'room', id: r.id });
+        }
       };
       chips.append(btn);
     }
@@ -770,13 +1240,14 @@ class HouseControlPanel extends HTMLElement {
     const st = val.stats || { rooms: 0, walls: 0, furniture: 0, totalAreaM2: 0, sharedWalls: 0, openings: 0 };
     const sel = this._controller.findSelectedObject();
     const uncertain = this._controller.plan.metadata?.uncertainItems || [];
+    const introHtml = `<div class="tab-intro">${this._tr('调整房间名称、地板材质、家具位置尺寸与比例，并查看校验结果。', 'Edit room names, floor materials, furniture placement/size, scale, and validation.')}</div>`;
 
     const draftSection = this._activePlanId
       ? (this._hasDraft
           ? `<div class="draft-banner">
               <div style="font-size:12.5px;font-weight:600">${this._tr('当前正在预览草稿 · 确认无误后发布到仪表盘', 'Viewing Draft · Confirm to publish live')}</div>
               <div class="row">
-                <button class="btn primary" id="publishBtn">${this._tr('确认发布', 'Publish')}</button>
+                <button class="btn primary" id="publishBtn">${this._tr('完成并发布', 'Publish')}</button>
                 <button class="btn" id="repairBtn">${this._tr('自动修复', 'Repair')}</button>
                 <button class="btn danger" id="discardBtn">${this._tr('放弃草稿', 'Discard')}</button>
               </div>
@@ -792,7 +1263,7 @@ class HouseControlPanel extends HTMLElement {
     let inspectorHtml = '';
     if (!sel) {
       inspectorHtml = `
-        <h3>${this._tr('轻量校正', 'Lightweight Correction')}</h3>
+        <h3>${this._tr('编辑模型', 'Edit Model')}</h3>
         <div style="color:var(--muted);font-size:12px">${this._tr('点击 3D 模型中的房间或家具即可编辑；拖动已选中的家具可在地面平移。', 'Click any room or furniture to edit; drag selected furniture on the floor.')}</div>
         <div class="field"><label>${this._tr('全屋地板', 'All Floors')}</label>
           <select class="ctrl" id="allFloorMat">
@@ -849,6 +1320,7 @@ class HouseControlPanel extends HTMLElement {
     ].join('') || `<div class="issue">${this._tr('无几何或结构错误。', 'No validation issues.')}</div>`;
 
     body.innerHTML = `
+      ${introHtml}
       ${draftSection}
       <section class="card">
         <h3>${this._tr('模型概览', 'Summary')}</h3>
@@ -869,26 +1341,7 @@ class HouseControlPanel extends HTMLElement {
     body.querySelector('#undoBtn').onclick = () => this._controller.undo();
     body.querySelector('#redoBtn').onclick = () => this._controller.redo();
     if (body.querySelector('#publishBtn')) {
-      body.querySelector('#publishBtn').onclick = () => {
-        this._openConfirmModal({
-          title: this._tr('确认发布正式户型', 'Publish Floor Plan'),
-          message: this._tr(
-            `确认将草稿「${this._activePlanId}」发布为正式户型？发布后所有引用该户型的仪表盘卡片将自动同步更新。`,
-            `Publish draft "${this._activePlanId}" live? All dashboard cards using this plan will auto-refresh.`,
-          ),
-          confirmLabel: this._tr('确认发布', 'Publish Live'),
-          onConfirm: async () => {
-            try {
-              await this._hass.callWS({ type: 'house_control/plans/publish', plan_id: this._activePlanId, confirm: true });
-              this._toast(this._tr('已正式发布！仪表盘卡片已同步更新', 'Published live!'));
-              await this._refreshPlanList(false);
-              await this._loadHAPlan(this._activePlanId, { keepCamera: true });
-            } catch (err) {
-              this._toast(err.message || 'Publish failed');
-            }
-          },
-        });
-      };
+      body.querySelector('#publishBtn').onclick = () => this._confirmPublish({ exitAfterPublish: false });
     }
     if (body.querySelector('#repairBtn')) {
       body.querySelector('#repairBtn').onclick = () => {
@@ -947,8 +1400,9 @@ class HouseControlPanel extends HTMLElement {
   }
 
   _renderBindingsTab(body) {
+    const introHtml = `<div class="tab-intro">${this._tr('将户型中的房间与灯具锚点绑定到 Home Assistant 区域与真实灯光实体。', 'Link rooms and light anchors in your plan to real Home Assistant areas and light entities.')}</div>`;
     if (!this._activePlanId) {
-      body.innerHTML = `<section class="card"><h3>${this._tr('设备绑定', 'HA Bindings')}</h3><p style="color:var(--muted);font-size:12.5px">${this._tr('请先选择或创建一个已保存的 HA 户型后再绑定 Home Assistant 区域与灯具。', 'Select or create a saved HA plan first.')}</p></section>`;
+      body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('设备绑定', 'HA Bindings')}</h3><p style="color:var(--muted);font-size:12.5px">${this._tr('请先选择或创建一个已保存的 HA 户型后再绑定 Home Assistant 区域与灯具。', 'Select or create a saved HA plan first.')}</p></section>`;
       return;
     }
 
@@ -980,6 +1434,7 @@ class HouseControlPanel extends HTMLElement {
     }).join('') || `<div style="color:var(--muted);font-size:12px">${this._tr('此户型暂无灯具锚点（可在 AI 对话中让 AI 添加各房间灯光锚点）。', 'No light anchors yet.')}</div>`;
 
     body.innerHTML = `
+      ${introHtml}
       <section class="card">
         <h3>${this._tr('智能匹配建议', 'Auto-Match HA Registry')}</h3>
         <div style="font-size:12px;color:var(--muted)">${this._tr('绑定关系独立保存，AI 不会自动获取设备控制权，需你确认并保存后才生效。', 'Bindings are stored separately and only activate after you confirm and save.')}</div>
@@ -1015,6 +1470,7 @@ class HouseControlPanel extends HTMLElement {
         await this._hass.callWS({ type: 'house_control/bindings/save', plan_id: this._activePlanId, area_bindings, entity_bindings });
         this._areaBindings = area_bindings;
         this._bindings = entity_bindings;
+        this._rebuildLightState();
         this._toast(this._tr('绑定已保存！仪表盘卡片将自动同步', 'Bindings saved!'));
       } catch (err) {
         this._toast(err.message || 'Save bindings failed');
@@ -1023,8 +1479,9 @@ class HouseControlPanel extends HTMLElement {
   }
 
   _renderRevisionsTab(body) {
+    const introHtml = `<div class="tab-intro">${this._tr('查看已发布的历史快照，可随时将任意旧版本恢复到草稿重新编辑。', 'Browse saved snapshots and restore any previous revision back to draft.')}</div>`;
     if (!this._activePlanId) {
-      body.innerHTML = `<section class="card"><h3>${this._tr('历史版本', 'Revisions')}</h3><p style="color:var(--muted);font-size:12px">${this._tr('请先选择一个已保存的户型。', 'Select a saved plan first.')}</p></section>`;
+      body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('历史版本', 'Revisions')}</h3><p style="color:var(--muted);font-size:12px">${this._tr('请先选择一个已保存的户型。', 'Select a saved plan first.')}</p></section>`;
       return;
     }
     const rows = this._revisions.map((rev) => `
@@ -1034,7 +1491,7 @@ class HouseControlPanel extends HTMLElement {
       </div>
     `).join('') || `<div style="color:var(--muted);font-size:12px">${this._tr('暂无历史快照。', 'No revisions yet.')}</div>`;
 
-    body.innerHTML = `<section class="card"><h3>${this._tr('版本历史与回滚', 'Revision History')}</h3>${rows}</section>`;
+    body.innerHTML = `${introHtml}<section class="card"><h3>${this._tr('版本历史与回滚', 'Revision History')}</h3>${rows}</section>`;
     body.querySelectorAll('[data-restore]').forEach((btn) => {
       btn.onclick = async () => {
         const revId = btn.dataset.restore;
@@ -1046,7 +1503,9 @@ class HouseControlPanel extends HTMLElement {
   }
 
   _renderToolsTab(body) {
+    const introHtml = `<div class="tab-intro">${this._tr('在本地叠加原户型图核对尺寸比例，或导入导出 JSON / YAML 户型文件。', 'Overlay your original floor plan locally to verify proportions, or import/export JSON & YAML.')}</div>`;
     body.innerHTML = `
+      ${introHtml}
       <section class="card">
         <h3>${this._tr('原户型图叠层核对（仅本地）', 'Local Floor Plan Underlay')}</h3>
         <div style="font-size:12px;color:var(--muted)">${this._tr('在俯视图下叠加你的原户型图片核对尺寸与墙体。图片仅保留在浏览器内存，绝不上传服务器。', 'Overlay your original floor plan image in Top View to verify accuracy. Stays 100% local in browser memory.')}</div>

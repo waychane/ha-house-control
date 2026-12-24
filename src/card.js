@@ -153,9 +153,12 @@ class HouseControl extends HTMLElement {
           <header>
             <div class="name"><h2></h2><small class="status"></small></div>
             <div class="summary"></div>
-            <select hidden></select>
-            <button class="reset" type="button"></button>
-            <button class="expand" type="button"></button>
+            <div class="actions">
+              <select hidden></select>
+              <button class="edit" type="button" hidden></button>
+              <button class="reset" type="button"></button>
+              <button class="expand" type="button"></button>
+            </div>
           </header>
           <div class="stage"><canvas></canvas></div>
         </section>
@@ -171,6 +174,7 @@ class HouseControl extends HTMLElement {
     find('h2').textContent = this.titleText || (builtin ? tr('我的公寓', 'Studio') : model.name);
     this.hint = find('.status');
     this.message = find('.message');
+    const edit = this.editBtn = find('.edit');
     const reset = find('.reset');
     const expand = find('.expand');
     const label = (node, key, text) => {
@@ -178,6 +182,14 @@ class HouseControl extends HTMLElement {
       node.setAttribute('aria-label', text);
       node.title = text;
     };
+    label(edit, 'edit', tr('编辑此户型', 'Edit floor plan'));
+    edit.onclick = () => {
+      if (!this.planId) return;
+      const url = `/house-control?plan_id=${encodeURIComponent(this.planId)}&mode=edit`;
+      window.history.pushState(null, '', url);
+      window.dispatchEvent(new Event('location-changed'));
+    };
+    this._syncEditButton();
     label(reset, 'reset', tr('重置视角', 'Reset view'));
     reset.onclick = () => { this.selectRoom(null); this.world?.resetView(); };
     const enlarge = active => {
@@ -354,7 +366,14 @@ class HouseControl extends HTMLElement {
     this.message.hidden = !text;
   }
 
+  _syncEditButton() {
+    if (!this.editBtn) return;
+    const isAdmin = this.home?.user ? Boolean(this.home.user.is_admin) : true;
+    this.editBtn.hidden = !this.planId || !isAdmin;
+  }
+
   sync() {
+    this._syncEditButton();
     const { links, demo } = this.plan;
     const online = !!this.home && this.home.connected !== false && this.home.connection?.connected !== false;
     let changed = false;
