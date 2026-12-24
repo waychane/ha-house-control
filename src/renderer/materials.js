@@ -260,7 +260,11 @@ export class MaterialLibrary {
     const key = `wall|${this.theme.id}|${materialId}`;
     if (this.cache.has(key)) return this.cache.get(key);
 
-    if (this.theme.id === 'architectural') {
+    const custom = this.customMap.get(materialId);
+    const def = custom || WALL_MATERIALS[materialId] || null;
+    const isAccentWall = Boolean(custom) || ['matte_black', 'charcoal', 'oak_slat'].includes(materialId);
+
+    if (this.theme.id === 'architectural' && !isAccentWall) {
       const body = new THREE.MeshStandardMaterial({ color: this.theme.wallColor, roughness: 0.94 });
       const cap = new THREE.MeshStandardMaterial({ color: this.theme.wallCapColor, roughness: 0.88 });
       const mats = [body, body, cap, body, body, body];
@@ -268,11 +272,10 @@ export class MaterialLibrary {
       return mats;
     }
 
-    const custom = this.customMap.get(materialId);
-    const def = custom || WALL_MATERIALS[materialId] || null;
     const baseColor = def && materialId !== 'warm_white' ? def.color : this.theme.wallColor;
+    const capColor = def?.capColor || this.theme.wallCapColor;
     const body = new THREE.MeshStandardMaterial({ color: baseColor, roughness: def?.roughness ?? 0.94 });
-    const cap = new THREE.MeshStandardMaterial({ color: this.theme.wallCapColor, roughness: 0.86 });
+    const cap = new THREE.MeshStandardMaterial({ color: capColor, roughness: 0.86 });
     const mats = [body, body, cap, body, body, body];
     this.cache.set(key, mats);
     return mats;

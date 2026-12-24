@@ -1,7 +1,7 @@
 """Constants for the House Control Home Assistant integration."""
 
 DOMAIN = "house_control"
-VERSION = "0.4.4"
+VERSION = "0.4.5"
 SCHEMA_VERSION = "1.0"
 STORAGE_VERSION = 1
 STORAGE_KEY = "house_control.plans"

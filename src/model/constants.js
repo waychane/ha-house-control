@@ -94,6 +94,8 @@ export const WALL_MATERIALS = {
   warm_plaster: { id: 'warm_plaster', name: 'Warm Plaster', zh: '艺术灰泥', category: 'wall', color: '#e8e0d4', roughness: 0.92 },
   ceramic_tile: { id: 'ceramic_tile', name: 'Wall Tile', zh: '卫生间墙砖', category: 'wall', color: '#ebe8e2', roughness: 0.65 },
   oak_slat: { id: 'oak_slat', name: 'Oak Slat Panel', zh: '橡木格栅', category: 'wall', color: '#c8ab88', roughness: 0.78 },
+  charcoal: { id: 'charcoal', name: 'Warm Charcoal', zh: '深炭灰墙', category: 'wall', color: '#3b3d42', capColor: '#52555c', roughness: 0.90 },
+  matte_black: { id: 'matte_black', name: 'Matte Black', zh: '哑光黑墙', category: 'wall', color: '#27292e', capColor: '#3d4047', roughness: 0.88 },
 };
 
 /**

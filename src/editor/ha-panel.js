@@ -14,7 +14,7 @@
  */
 
 import studioCss from './studio.css';
-import { FLOOR_MATERIALS, THEMES } from '../model/constants.js';
+import { FLOOR_MATERIALS, THEMES, WALL_MATERIALS } from '../model/constants.js';
 import { exportPlanJSON } from '../importers/json.js';
 import { exportPlanYAML, parsePlanAuto } from '../importers/yaml.js';
 import { createFloorPlanScene } from '../renderer/scene.js';
@@ -52,7 +52,8 @@ const HA_AI_PROMPT_EN = `Analyze my uploaded residential floor plan image and bu
 const PANEL_EXTRA_CSS = `
 :host {
   display: block;
-  height: 100%;
+  height: 100dvh;
+  min-height: 100%;
   width: 100%;
   overflow: hidden;
   color: var(--text);
@@ -1284,6 +1285,11 @@ class HouseControlPanel extends HTMLElement {
             ${Object.values(FLOOR_MATERIALS).map((m) => `<option value="${m.id}" ${m.id === rm.floorMaterial ? 'selected' : ''}>${m.zh} (${m.name})</option>`).join('')}
           </select>
         </div>
+        <div class="field"><label>${this._tr('墙面', 'Wall')}</label>
+          <select class="ctrl" id="roomWallMatIn">
+            ${Object.values(WALL_MATERIALS).map((m) => `<option value="${m.id}" ${m.id === (rm.wallMaterial || 'warm_white') ? 'selected' : ''}>${m.zh} (${m.name})</option>`).join('')}
+          </select>
+        </div>
         <div class="row">
           <button class="btn primary" id="saveRoomBtn">${this._tr('保存修改', 'Apply')}</button>
           <button class="btn danger" id="delObjBtn">${this._tr('删除房间', 'Delete')}</button>
@@ -1381,6 +1387,7 @@ class HouseControlPanel extends HTMLElement {
           roomId: sel.object.id,
           name: body.querySelector('#roomNameIn').value.trim() || sel.object.name,
           floorMaterial: body.querySelector('#roomMatIn').value,
+          wallMaterial: body.querySelector('#roomWallMatIn').value,
         });
       };
       body.querySelector('#delObjBtn').onclick = () => this._controller.deleteSelected();
