@@ -52,13 +52,16 @@ const HA_AI_PROMPT_EN = `Analyze my uploaded residential floor plan image and bu
 const PANEL_EXTRA_CSS = `
 :host {
   display: block;
+  height: 100vh;
   height: 100dvh;
-  min-height: 100%;
+  min-height: 0;
+  min-width: 0;
   width: 100%;
   overflow: hidden;
   color: var(--text);
 }
 .panel-root {
+  container: panel / size;
   height: 100%;
   width: 100%;
   overflow: hidden;
@@ -350,6 +353,55 @@ const PANEL_EXTRA_CSS = `
   .radio-cards { grid-template-columns: 1fr; }
   .bottom-dock { bottom: 8px; left: 8px; right: 8px; }
 }
+/* The HA content column can be much narrower than the browser window. */
+.viewport { min-height: 0; container: scene / size; }
+#lightsToggle { display: none; }
+@container panel (max-width: 900px) {
+  .app.mode-edit { grid-template-columns: minmax(0, 1fr); grid-template-rows: 55% 45%; }
+  .app.mode-control { grid-template-rows: minmax(0, 1fr); }
+  .sidebar { min-height: 0; }
+}
+@container panel (max-height: 440px) and (min-width: 600px) {
+  .app.mode-edit { grid-template-columns: minmax(0, 1fr) 290px; grid-template-rows: 100%; }
+}
+@container scene (max-width: 1200px) or (max-height: 620px) {
+  .topbar, .bottom-dock {
+    position: static;
+    flex: none;
+    min-width: 0;
+    padding: 5px max(6px, env(safe-area-inset-right)) 5px max(6px, env(safe-area-inset-left));
+  }
+  .topbar {
+    padding-top: max(5px, env(safe-area-inset-top));
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    pointer-events: auto;
+    scrollbar-width: none;
+    gap: 5px;
+  }
+  .topbar::-webkit-scrollbar { display: none; }
+  .topbar .pill-group { flex: none; white-space: nowrap; padding: 2px; }
+  .topbar .brand { display: none; }
+  .topbar select.ctrl { width: clamp(108px, 34cqw, 176px); min-width: 0; }
+  .menu-btn { display: inline-flex; }
+  .topbar button, .room-chips button { min-height: 34px; padding: 4px 9px; flex: none; }
+  canvas#stage { min-height: 0; height: 0; flex: 1 1 0; }
+  .bottom-dock { gap: 5px; padding-bottom: max(5px, env(safe-area-inset-bottom)); }
+  .bottom-dock > div { min-width: 0; }
+  .room-chips { padding: 2px; }
+}
+@container scene (max-height: 460px) {
+  .bottom-dock { flex-direction: row; }
+  .bottom-dock:has(.light-dock:not([hidden])) #lightsToggle {
+    display: block; pointer-events: auto; flex: none; min-height: 36px;
+  }
+  .bottom-dock:not(.show-lights) .light-dock,
+  .bottom-dock.show-lights:has(.light-dock:not([hidden])) .room-chips { display: none; }
+  .light-summary { display: none; }
+  .light-dock, .light-pill { padding: 3px; }
+  .topbar, .bottom-dock { padding-block: 2px; }
+}
+
 `;
 
 function esc(s) {
@@ -536,6 +588,7 @@ class HouseControlPanel extends HTMLElement {
           <div class="toast" id="toast" hidden></div>
 
           <div class="bottom-dock">
+            <button class="btn" id="lightsToggle" type="button" aria-controls="lightDock" aria-expanded="false">${this._tr('灯光', 'Lights')}</button>
             <div class="light-dock" id="lightDock" hidden></div>
             <div class="room-chips" id="roomChips"></div>
           </div>
@@ -680,6 +733,12 @@ class HouseControlPanel extends HTMLElement {
 
   _wireTopbar() {
     const r = this.shadowRoot;
+    const toggle = r.getElementById('lightsToggle');
+    toggle.onclick = () => {
+      const open = toggle.parentElement.classList.toggle('show-lights');
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? this._tr('房间', 'Rooms') : this._tr('灯光', 'Lights');
+    };
     r.getElementById('haMenuBtn').onclick = () => {
       this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true }));
     };
