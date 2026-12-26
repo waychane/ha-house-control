@@ -11,7 +11,7 @@
  */
 
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
 
 const CURB_HEIGHT = 0.14;
 const UV_TILE_METERS = 2.4;
@@ -61,7 +61,8 @@ function buildPolygonSlab(room, slabThickness, material) {
   for (let i = 1; i < poly.length; i++) shape.lineTo(poly[i][0], -poly[i][1]);
   shape.closePath();
   const geo = new THREE.ExtrudeGeometry(shape, { depth: slabThickness - 0.008, bevelEnabled: false });
-  geo.rotateX(Math.PI / 2);
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, -slabThickness + 0.008, 0);
   const mesh = new THREE.Mesh(geo, material);
   mesh.position.y = -0.004;
   mesh.receiveShadow = true;
@@ -79,6 +80,13 @@ function wallBox(a, b, y0, y1, thickness, material, zOffset = 0, castShadow = tr
   const h = y1 - y0;
   if (len <= 0.004 || h <= 0.004 || thickness <= 0.002) return null;
   const geo = new THREE.BoxGeometry(len, h, thickness);
+  // Box faces ±X, +Y, -Y, ±Z. Only the top has a distinct cap.
+  if (Array.isArray(material) && material.length === 6 && material.every((m, i) => i === 2 || m === material[0])) {
+    geo.clearGroups();
+    geo.addGroup(0, 12, 0);
+    geo.addGroup(12, 6, 2);
+    geo.addGroup(18, 18, 0);
+  }
   const mesh = new THREE.Mesh(geo, material);
   mesh.position.set((a + b) / 2, (y0 + y1) / 2, zOffset);
   mesh.castShadow = castShadow;
@@ -225,8 +233,89 @@ function buildOpeningDetail(opening, a, b, wallHeight, wallThickness, mats, pare
 }
 
 /**
- * Build one complete 3D floor (plinth/slabs, room polygons, deduplicated walls with openings, cutaway groups).
+ * World-space wall contact mask, shared by all floor finishes on this level.
  */
+function floorOcclusion(floor, mats) {
+  if (mats.lowQuality || typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const { minX, minZ, maxX, maxZ } = floor.bounds;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.scale(512 / Math.max(.01, maxX - minX), 512 / Math.max(.01, maxZ - minZ));
+  ctx.translate(-minX, -minZ);
+  ctx.lineCap = 'round';
+  // Bake diffuse falloff once per floor. Keep door thresholds clear.
+  for (const wall of floor.walls) {
+    if (wall.kind === 'open' || wall.kind === 'railing' || wall.length < .02) continue;
+    ctx.save();
+    ctx.translate(...wall.start);
+    ctx.rotate(Math.atan2(wall.end[1] - wall.start[1], wall.end[0] - wall.start[0]));
+    const doors = (floor.openings || []).filter(o => o.hostAttached && o.wallId === wall.id && o.kind === 'door')
+      .sort((a, b) => a.offset - b.offset);
+    ctx.beginPath();
+    let from = 0;
+    for (const door of doors) {
+      const a = door.offset;
+      if (a > from) { ctx.moveTo(from, 0); ctx.lineTo(a, 0); }
+      from = Math.max(from, a + door.width);
+    }
+    if (from < wall.length) { ctx.moveTo(from, 0); ctx.lineTo(wall.length, 0); }
+    for (const spread of [.04, .08, .14, .22, .34, .50]) {
+      ctx.lineWidth = (wall.thickness || .12) + spread;
+      ctx.strokeStyle = 'rgba(0,0,0,.09)';
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.flipY = false;
+  texture.channel = 1;
+  mats.textures.push(texture);
+  return texture;
+}
+
+// One blurred silhouette avoids seams between neighbouring room shadows.
+function groundingShadow(floor, mats, depth) {
+  if (mats.lowQuality || typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const { minX, minZ, maxX, maxZ } = floor.bounds;
+  const span = Math.max(1, maxX - minX, maxZ - minZ) * 1.25;
+  const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
+  ctx.translate(256, 256);
+  ctx.scale(512 / span, 512 / span);
+  ctx.translate(-cx, -cz);
+  ctx.beginPath();
+  for (const { polygon } of floor.rooms) {
+    const points = THREE.ShapeUtils.isClockWise(polygon.map(([x, z]) => new THREE.Vector2(x, z)))
+      ? polygon : [...polygon].reverse();
+    points.forEach(([x, z], i) => i ? ctx.lineTo(x, z) : ctx.moveTo(x, z));
+    ctx.closePath();
+  }
+  ctx.fillStyle = '#302a26';
+  ctx.shadowColor = 'rgba(40,32,26,.7)';
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetY = 5;
+  ctx.fill();
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetY = 1;
+  ctx.fill();
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  mats.textures.push(map);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(span, span),
+    new THREE.MeshBasicMaterial({ map, transparent: true, opacity: .36, depthWrite: false }));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(cx, -depth - .01, cz);
+  mesh.userData.isContactShadow = true;
+  return mesh;
+}
+
 export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, interiorCutHeight = null } = {}) {
   const group = new THREE.Group();
   const roomMeshes = [];
@@ -234,30 +323,35 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
 
   const { minX, minZ, maxX, maxZ } = floor.bounds;
 
-  // 1. Plinth (ground floor) or room-shaped floor slabs (upper floors)
-  if (isGroundFloor) {
-    const pw = Math.max(1, maxX - minX) + 0.72;
-    const pd = Math.max(1, maxZ - minZ) + 0.72;
-    const plinthGeo = new RoundedBoxGeometry(pw, 0.28, pd, 2, 0.08);
-    const plinth = new THREE.Mesh(plinthGeo, mats.standard(mats.theme.plinthColor, { roughness: 0.92 }));
-    plinth.position.set((minX + maxX) / 2, -0.145, (minZ + maxZ) / 2);
-    plinth.receiveShadow = true;
-    group.add(plinth);
-  } else {
-    const slabMat = mats.standard(mats.theme.slabColor, { roughness: 0.92 });
-    for (const room of floor.rooms) {
-      const slab = buildPolygonSlab(room, floor.slabThickness || 0.28, slabMat);
-      if (slab) group.add(slab);
-    }
-  }
-
-  // 2. Room floor polygons
+  // Follow the actual floor outline, including recesses and courtyards.
+  const slabMat = mats.standard(isGroundFloor ? mats.theme.plinthColor : mats.theme.slabColor, { roughness: .92 });
+  const slabDepth = isGroundFloor ? .22 : Math.max(.02, floor.slabThickness || .28);
+  const shadow = isGroundFloor && groundingShadow(floor, mats, slabDepth);
+  if (shadow) group.add(shadow);
+  const ao = floorOcclusion(floor, mats);
+  const surfaces = new Map();
   for (const room of floor.rooms) {
-    const mesh = buildPolygonFloor(room, mats.floor(room.floorMaterial));
-    if (mesh) {
-      roomMeshes.push(mesh);
-      group.add(mesh);
+    const slab = buildPolygonSlab(room, slabDepth, slabMat);
+    if (slab) group.add(slab);
+    const base = mats.floor(room.floorMaterial);
+    if (ao && !surfaces.has(base)) {
+      const surface = base.clone();
+      surface.aoMap = ao;
+      surfaces.set(base, surface);
     }
+    const mesh = buildPolygonFloor(room, surfaces.get(base) || base);
+    if (!mesh) continue;
+    if (ao) {
+      const pos = mesh.geometry.attributes.position;
+      const uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+      for (let i = 0; i < pos.count; i++) {
+        uv.setXY(i, (pos.getX(i) - minX) / Math.max(.01, maxX - minX),
+          (pos.getZ(i) - minZ) / Math.max(.01, maxZ - minZ));
+      }
+      mesh.geometry.setAttribute('uv1', uv);
+    }
+    roomMeshes.push(mesh);
+    group.add(mesh);
   }
 
   // Group openings by host wall ID
@@ -306,8 +400,15 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
       outwardSign = dot >= 0 ? 1 : -1;
     }
 
-    // Balcony railing
-    if (wall.kind === 'railing') {
+    // Frameless glazing with a slim perimeter, leaving door hosts on the normal path.
+    if (wall.kind === 'partition' && (wall.material === 'glass' || mats.customMap.get(wall.material)?.category === 'glass')
+        && !openingsByWall.has(wall.id) && len > .1 && H > .1) {
+      const frame = mats.frame();
+      const edge = .024;
+      tall.add(wallBox(edge, len - edge, edge, H - edge, .012, mats.glass(), 0, false),
+        wallBox(0, edge, 0, H, .035, frame), wallBox(len - edge, len, 0, H, .035, frame),
+        wallBox(edge, len - edge, 0, edge, .035, frame), wallBox(edge, len - edge, H - edge, H, .035, frame));
+    } else if (wall.kind === 'railing') {
       const base = wallBox(-t / 2, len + t / 2, 0, 0.16, t, wallMats);
       const glassPanel = wallBox(0, len, 0.16, H - 0.05, 0.02, mats.glass(), 0, false);
       const handrail = wallBox(-t / 2, len + t / 2, H - 0.05, H, 0.06, mats.standard(mats.theme.railingColor, { roughness: 0.55, metalness: 0.25 }));

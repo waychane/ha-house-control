@@ -67,11 +67,29 @@ export function createThemeLighting(scene, theme, bounds, { lowQuality = false }
   };
 }
 
+// Bound an unspecified strip by the first wall in either direction, even in concave rooms.
+function fittedStripLength(anchor, polygon) {
+  const angle = THREE.MathUtils.degToRad(anchor.rotation || 0);
+  const dx = Math.cos(angle), dz = -Math.sin(angle);
+  let half = .6;
+  for (let i = 0; i < (polygon?.length || 0); i++) {
+    const [x, z] = polygon[i];
+    const [endX, endZ] = polygon[(i + 1) % polygon.length];
+    const ax = x - anchor.position[0], az = z - anchor.position[1];
+    const ex = endX - x, ez = endZ - z;
+    const cross = dx * ez - dz * ex;
+    if (Math.abs(cross) < 1e-8) continue;
+    const t = (ax * dz - az * dx) / cross;
+    if (t >= 0 && t <= 1) half = Math.min(half, Math.abs((ax * ez - az * ex) / cross) - .1);
+  }
+  return Math.max(.1, half * 2);
+}
+
 /**
  * Interactive minimalist light fixture built from a DeviceAnchor (kind === 'light').
  */
 export class AnchorLightFixture {
-  constructor(anchor, floorHeight) {
+  constructor(anchor, floorHeight, room) {
     this.anchor = anchor;
     this.group = new THREE.Group();
     const y = anchor.elevation ?? Math.max(1.85, floorHeight - 0.12);
@@ -96,8 +114,13 @@ export class AnchorLightFixture {
       const globe = new THREE.Mesh(new THREE.SphereGeometry(0.18, 20, 14), this.bulbMat);
       globe.scale.set(1.15, 0.78, 1.15);
       this.group.add(cord, globe);
+    } else if (subtype === 'spots' || subtype === 'spot') {
+      const bezel = new THREE.Mesh(new THREE.CylinderGeometry(.065, .065, .055, 16),
+        new THREE.MeshStandardMaterial({ color: '#393838', roughness: .52 }));
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(.046, .046, .058, 16), this.bulbMat);
+      this.group.add(bezel, lens);
     } else if (subtype === 'strip') {
-      const len = anchor.length ?? 1.2;
+      const len = anchor.length ?? fittedStripLength(anchor, room?.polygon);
       const strip = new THREE.Mesh(new THREE.BoxGeometry(len, 0.025, 0.03), this.bulbMat);
       this.group.add(strip);
     } else {
@@ -122,6 +145,7 @@ export class AnchorLightFixture {
     const on = Boolean(state.on);
     const brightness = Number.isFinite(state.brightness) ? state.brightness : 0.8;
     const hex = state.color || kelvinToHex(state.temp || 3000);
+    this.bulbMat.color.set(on ? '#fff7ea' : '#aaa59d');
     this.bulbMat.emissive.set(hex);
     this.bulbMat.emissiveIntensity = on ? 0.55 + brightness * 1.15 : 0;
     this.pointLight.color.set(hex);

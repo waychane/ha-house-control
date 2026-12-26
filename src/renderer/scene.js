@@ -118,6 +118,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     contentRoot.clear();
     matLib?.dispose();
     if (lightRig) {
+      lightRig.key.shadow.dispose();
       scene.remove(lightRig.sky, lightRig.key, lightRig.key.target, lightRig.fill);
       lightRig = null;
     }
@@ -126,7 +127,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     scene.background = new THREE.Color(theme.background);
     renderer.toneMappingExposure = theme.exposure;
 
-    matLib = new MaterialLibrary(themeName, plan.materials);
+    matLib = new MaterialLibrary(themeName, plan.materials, lowQuality);
     lightRig = createThemeLighting(scene, theme, plan.bounds, { lowQuality });
 
     floorEntries = new Map();
@@ -146,7 +147,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
       const floorLights = [];
       for (const anchor of f.deviceAnchors || []) {
         if (anchor.kind !== 'light') continue;
-        const unit = new AnchorLightFixture(anchor, f.height);
+        const unit = new AnchorLightFixture(anchor, f.height, f.rooms.find(room => room.id === anchor.roomId));
         const st = lightStates.get(anchor.id);
         if (st) unit.applyState(st);
         fGroup.add(unit.group);
@@ -713,6 +714,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
       }
       disposeObjectTree(contentRoot);
       matLib?.dispose();
+      lightRig?.key.shadow.dispose();
       renderer.dispose();
     },
   };

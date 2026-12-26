@@ -15,7 +15,7 @@ export const THEME_PRESETS = {
     id: 'natural',
     name: 'Natural',
     zh: '自然原木',
-    background: '#ece7df',
+    background: '#f3f1ed',
     cardBackground: '#ece7df',
     plinthColor: '#c9c0b4',
     slabColor: '#d7cfc4',
@@ -31,12 +31,12 @@ export const THEME_PRESETS = {
     selectionColor: '#c58b52',
     skyColor: '#fffbf4',
     groundColor: '#d8c5b0',
-    skyIntensity: 1.05,
+    skyIntensity: 1.32,
     keyColor: '#fff6e8',
     keyIntensity: 1.15,
     fillColor: '#dfe9f5',
     fillIntensity: 0.32,
-    exposure: 1.02,
+    exposure: 1.13,
     bloomStrength: 0.08,
     monochromeFurniture: false,
   },
@@ -148,11 +148,11 @@ function makePlanksTexture(baseColor) {
         g.fillStyle = 'rgba(70,52,36,0.14)';
         g.fillRect(x, r * rh, 1.2, rh);
         g.strokeStyle = 'rgba(80,60,40,0.04)';
-        for (let k = 0; k < 2; k++) {
+        for (let k = 0; k < 17; k++) {
           const y = r * rh + rand() * rh;
           g.beginPath();
           g.moveTo(x, y);
-          g.lineTo(x + len, y + (rand() - 0.5) * 2);
+          g.bezierCurveTo(x + len * .3, y - rand() * 4, x + len * .7, y + rand() * 4, x + len, y);
           g.stroke();
         }
         x += len;
@@ -173,7 +173,11 @@ function makeTilesTexture(baseColor, perSide = 4) {
     for (let i = 0; i < perSide; i++) {
       for (let j = 0; j < perSide; j++) {
         g.fillStyle = shadeHex(baseColor, (rand() - 0.5) * 0.035);
-        g.fillRect(i * t + 2, j * t + 2, t - 4, t - 4);
+        g.fillRect(i * t + 0.65, j * t + 0.65, t - 1.3, t - 1.3);
+        for (let k = 0; k < 700; k++) {
+          g.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,.12)' : 'rgba(53,41,32,.08)';
+          g.fillRect(i * t + rand() * t, j * t + rand() * t, 1.5, 1);
+        }
       }
     }
   });
@@ -183,7 +187,9 @@ function makeTilesTexture(baseColor, perSide = 4) {
  * Per-scene material registry with full GPU resource cleanup (`dispose()`).
  */
 export class MaterialLibrary {
-  constructor(themeName = 'natural', customMaterials = []) {
+  constructor(themeName = 'natural', customMaterials = [], lowQuality = false) {
+    this.lowQuality = lowQuality;
+    this.finishes = new Map();
     this.theme = THEME_PRESETS[themeName] || THEME_PRESETS.natural;
     this.customMap = new Map((customMaterials || []).map((m) => [m.id, m]));
     this.cache = new Map();
@@ -216,10 +222,49 @@ export class MaterialLibrary {
       }
       if (opacity < 1) {
         m.transparent = true;
+        m.depthWrite = false;
         m.opacity = opacity;
       }
       this.cache.set(key, m);
     }
+    return m;
+  }
+
+  // One repeatable height field per finish, shared across all furniture colours.
+  finish(color, kind) {
+    const roughness = kind === 'wood' ? 0.65 : 0.95;
+    const base = this.standard(color, { roughness });
+    if (this.lowQuality || this.theme.monochromeFurniture || typeof document === 'undefined') return base;
+    const key = 'finish|' + kind + '|' + color;
+    if (this.cache.has(key)) return this.cache.get(key);
+    if (!this.finishes.has(kind)) {
+      const tex = makeCanvasTexture(256, (ctx, size) => {
+        const rand = seededRng(7153);
+        const pixels = ctx.createImageData(size, size);
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const u = x * 2 * Math.PI / size, v = y * 2 * Math.PI / size;
+            const grain = u * 32 + 2 * Math.sin(v + 3 * Math.sin(u)) + Math.sin(7 * u + v * 2);
+            const value = kind === 'wood'
+              ? 125 + 36 * Math.sin(grain) + 20 * Math.sin(3 * grain) + 18 * rand()
+              : 110 + 34 * Math.sin(64 * u) * Math.cos(64 * v) + rand() * 62;
+            const i = (y * size + x) * 4;
+            pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = value;
+            pixels.data[i + 3] = 255;
+          }
+        }
+        ctx.putImageData(pixels, 0, 0);
+      });
+      if (!tex) return base;
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.repeat.set(kind === 'wood' ? 1 : 3, kind === 'wood' ? 1 : 3);
+      this.textures.push(tex);
+      this.finishes.set(kind, tex);
+    }
+    const m = base.clone();
+    m.bumpMap = this.finishes.get(kind);
+    m.bumpScale = kind === 'wood' ? 0.002 : 0.004;
+    this.cache.set(key, m);
     return m;
   }
 
@@ -326,6 +371,7 @@ export class MaterialLibrary {
     }
     for (const tex of this.textures) tex?.dispose?.();
     this.cache.clear();
+    this.finishes.clear();
     this.textures.length = 0;
     this.shadowTex = null;
   }

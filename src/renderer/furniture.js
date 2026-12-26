@@ -88,8 +88,25 @@ function contactShadow(w, d, mats) {
   return m;
 }
 
+// Keep the seams pinned while the centre of each cushion rises gently.
+function padded(w, h, d, material, lowQuality) {
+  const mesh = box(w, h, d, material, Math.min(.085, h * .46));
+  if (lowQuality || w < .1 || d < .1) return mesh;
+  const geo = mesh.geometry;
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const u = 2 * pos.getX(i) / w, v = 2 * pos.getZ(i) / d;
+    const y = pos.getY(i) / h;
+    const bulge = (1 - u * u) * (1 - v * v);
+    pos.setY(i, h * y + h * .17 * bulge * y);
+  }
+  // Retain the smooth bevel normals of the non-indexed rounded box.
+  geo.computeBoundingSphere();
+  return mesh;
+}
+
 function buildSofa({ width: w, depth: d, height: h }, item, mats) {
-  const fab = mats.standard(item.color || PALETTE.linen, { roughness: 0.96 });
+  const fab = mats.finish(item.color || PALETTE.linen, 'fabric');
   const base = mats.standard(PALETTE.cocoa, { roughness: 0.8 });
   const armW = Math.min(0.22, w * 0.14);
   const backD = Math.min(0.26, d * 0.3);
@@ -104,11 +121,11 @@ function buildSofa({ width: w, depth: d, height: h }, item, mats) {
   );
 
   const innerW = Math.max(0.4, w - armW * 2);
-  const cushions = w > 2.2 ? 3 : w > 1.35 ? 2 : 1;
+  const cushions = w > 2.4 ? 3 : w > 1.35 ? 2 : 1;
   const cw = innerW / cushions;
   for (let i = 0; i < cushions; i++) {
     const cx = -innerW / 2 + cw * (i + 0.5);
-    g.add(at(box(cw - 0.015, 0.16, d - backD - 0.04, fab, 0.07), cx, seatH - 0.14, backD / 2));
+    g.add(at(padded(cw - 0.015, 0.16, d - backD - 0.04, fab, mats.lowQuality), cx, seatH - 0.14, backD / 2));
     const backCush = at(box(cw - 0.02, h - seatH + 0.04, 0.18, fab, 0.075), cx, seatH - 0.02, -d / 2 + backD + 0.05);
     backCush.rotation.x = -0.16;
     g.add(backCush);
@@ -130,9 +147,9 @@ function buildBed({ width: w, depth: d, height: h }, item, mats, isSingle = fals
   const frame = mats.standard(PALETTE.oak, { roughness: 0.78 });
   const base = mats.standard(PALETTE.cocoa, { roughness: 0.82 });
   const headboard = mats.standard(PALETTE.oat, { roughness: 0.92 });
-  const sheet = mats.standard(PALETTE.ivory, { roughness: 0.95 });
-  const duvet = mats.standard(item.color || PALETTE.oat, { roughness: 0.95 });
-  const pillowMat = mats.standard('#fbf7f0', { roughness: 0.95 });
+  const sheet = mats.finish(PALETTE.ivory, 'fabric');
+  const duvet = mats.finish(item.color || PALETTE.oat, 'fabric');
+  const pillowMat = mats.finish('#fbf7f0', 'fabric');
 
   const g = grp(
     at(box(w - 0.08, 0.12, d - 0.14, base, 0.02), 0, 0, 0),
@@ -142,11 +159,16 @@ function buildBed({ width: w, depth: d, height: h }, item, mats, isSingle = fals
     at(box(w + 0.04, 0.18, d * 0.64, duvet, 0.09), 0, 0.34, d * 0.16),
   );
 
+  if (!mats.lowQuality) {
+    const fold = at(box(w + .045, .075, d * .13, sheet, .035), 0, .485, -d * .12);
+    fold.rotation.x = -.04;
+    g.add(fold);
+  }
   const pillowCount = isSingle || w < 1.35 ? 1 : 2;
   const pw = pillowCount === 1 ? Math.min(0.62, w * 0.65) : w * 0.42;
   for (let i = 0; i < pillowCount; i++) {
     const px = pillowCount === 1 ? 0 : (i === 0 ? -w * 0.23 : w * 0.23);
-    const p = at(box(pw, 0.16, 0.40, pillowMat, 0.07), px, 0.44, -d / 2 + 0.34);
+    const p = at(padded(pw, 0.16, 0.40, pillowMat, mats.lowQuality), px, 0.44, -d / 2 + 0.34);
     p.rotation.x = 0.16;
     g.add(p);
   }
@@ -154,7 +176,7 @@ function buildBed({ width: w, depth: d, height: h }, item, mats, isSingle = fals
 }
 
 function buildChair({ width: w, depth: d, height: h }, item, mats) {
-  const wood = mats.standard(item.color || PALETTE.oak, { roughness: 0.78 });
+  const wood = mats.finish(item.color || PALETTE.oak, 'wood');
   const seatH = h * 0.53;
   const back = at(box(w * 0.92, h - seatH, 0.045, wood, 0.02), 0, seatH, -d / 2 + 0.04);
   back.rotation.x = -0.1;
@@ -234,7 +256,7 @@ const BUILDERS = {
   },
 
   rug: ({ width: w, depth: d, height: h }, item, mats) => {
-    const m = mats.standard(item.color || '#dfd6c8', { roughness: 0.98 });
+    const m = mats.finish(item.color || '#dfd6c8', 'fabric');
     if (item.subtype === 'round') {
       return grp(at(cyl(Math.min(w, d) / 2, Math.min(w, d) / 2, Math.max(0.012, h), m, 36), 0, 0, 0));
     }
@@ -257,7 +279,7 @@ const BUILDERS = {
   },
 
   bookshelf: ({ width: w, depth: d, height: h }, item, mats) => {
-    const wood = mats.standard(item.color || PALETTE.oak, { roughness: 0.78 });
+    const wood = mats.finish(item.color || PALETTE.oak, 'wood');
     const g = grp(
       at(box(w, h, 0.025, wood, 0.004), 0, 0, -d / 2 + 0.015),
       at(box(0.032, h, d, wood, 0.006), -w / 2 + 0.016, 0, 0),
@@ -274,7 +296,7 @@ const BUILDERS = {
   single_bed: (dims, item, mats) => buildBed(dims, item, mats, true),
 
   nightstand: ({ width: w, depth: d, height: h }, item, mats) => {
-    const wood = mats.standard(item.color || PALETTE.oak, { roughness: 0.78 });
+    const wood = mats.finish(item.color || PALETTE.oak, 'wood');
     const base = mats.standard(PALETTE.cocoa, { roughness: 0.8 });
     if (item.subtype === 'round') {
       const r = Math.min(w, d) / 2;
@@ -528,13 +550,22 @@ const BUILDERS = {
   },
 
   storage_cabinet: ({ width: w, depth: d, height: h }, item, mats) => {
-    const body = mats.standard(item.color || '#ede8df', { roughness: 0.82 });
-    const seam = mats.standard('#c6bfb3', { roughness: 0.85 });
-    const doors = Math.max(2, Math.round(w / 0.48));
-    return grp(
-      at(box(w, h, d, body, 0.015), 0, 0, 0),
-      ...panelSeams(w, h - 0.08, 0.04, d / 2 + 0.002, doors, seam),
-    );
+    const color = item.color || '#ede8df';
+    const thin = Math.min(h, d) <= .10 || item.subtype === 'panel';
+    const body = thin || item.material === 'wood' ? mats.finish(color, 'wood') : mats.standard(color, { roughness: .72 });
+    if (thin) return grp(box(w, h, d, body, .005));
+    const doors = Math.min(16, Math.max(1, Math.round(w / .51)));
+    const seamColor = new THREE.Color(color).multiplyScalar(.38).getHexString();
+    const recess = mats.standard('#' + seamColor, { roughness: .88 });
+    if (mats.lowQuality || doors === 1) {
+      return grp(box(w, h, d, body, .008), ...panelSeams(w, h - .035, .015, d / 2, doors, recess));
+    }
+    const g = grp(at(box(w, h, d - .023, recess, .005), 0, 0, -.0115));
+    for (let i = 0; i < doors; i++) {
+      g.add(at(box(w / doors - .006, h - .008, .023, body, .004),
+        w * ((i + .5) / doors - .5), .004, d / 2 - .0115));
+    }
+    return g;
   },
 
   stairs: ({ width: w, depth: d, height: h }, item, mats) => {
