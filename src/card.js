@@ -1,6 +1,6 @@
 import { createWorld } from '../vendor/house-control/web/src/three/world.js';
 import { createFloorPlanScene } from './renderer/scene.js';
-import { prepare, readLamp, command, makeStore } from './lighting.js';
+import { prepare, readLamp, command, makeStore, visibleLamps } from './lighting.js';
 import { interior } from './interior.js';
 import { glyph } from './icons.js';
 import './editor/card-editor.js';
@@ -343,8 +343,9 @@ class HouseControl extends HTMLElement {
     for (const [key, button] of this.roomButtons) {
       button.setAttribute('aria-pressed', String(key === id));
     }
+    const visible = new Set(visibleLamps(this.plan, this.level, id).map(lamp => lamp.id));
     for (const { lamp, tile } of this.tiles.values()) {
-      tile.hidden = lamp.level !== this.level || (id !== null && lamp.room !== id);
+      tile.hidden = !visible.has(lamp.id);
     }
     this.summary();
   }

@@ -54,3 +54,21 @@ test('cabinet fronts respect the bounding box in normal and low quality modes', 
     assert.ok(Math.abs(size.x - 2) < .01 && Math.abs(size.y - 2.1) < .01 && Math.abs(size.z - .45) < .01);
   }
 });
+
+test('low orbit cuts only the near interior and restores walls for top view', () => {
+  const walls = [2, 6].map(z => ({
+    kind: 'interior', start: [1, z], end: [5, z], length: 4,
+  }));
+  const arch = buildFloorArchitecture({ ...floor, walls }, new MaterialLibrary());
+  const anchors = arch.group.children.filter(c => c.isGroup && c.children.length === 2);
+  const tall = () => anchors.map(a => a.children[0].visible);
+  arch.setViewDirection(0, 1, true, 24);
+  assert.deepEqual(tall(), [true, false]);
+  arch.setViewDirection(0, -1, false, 24);
+  arch.update(1);
+  assert.deepEqual(tall(), [false, true]);
+  arch.setCutawayEnabled(false);
+  assert.deepEqual(tall(), [true, true]);
+  arch.setViewDirection(0, -1, true, 48);
+  assert.deepEqual(tall(), [true, true]);
+});

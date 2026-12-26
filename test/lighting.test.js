@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { prepare, readLamp, command, makeStore } from '../src/lighting.js';
+import { prepare, readLamp, command, makeStore, visibleLamps } from '../src/lighting.js';
 
 const desk = 'main.desk';
 const entity = 'light.example';
@@ -110,4 +110,18 @@ test('custom plans can dim a lamp without embedded capability metadata', () => {
   assert.ok(model.lights[0].capabilities.includes('brightness'));
   assert.equal(model.furniture.length, 0);
   assert.equal(plan.lights[0].capabilities, undefined);
+});
+
+test('a shared light counts once but remains available in each room and floor', () => {
+  const lights = [
+    { id: 'a', room: 'one', level: 'lower' },
+    { id: 'b', room: 'two', level: 'lower' },
+    { id: 'c', room: 'three', level: 'upper' },
+    { id: 'd', room: 'two', level: 'lower' },
+  ];
+  const plan = { model: { lights }, links: new Map(lights.slice(0, 3).map(l => [l.id, entity])) };
+  assert.deepEqual(visibleLamps(plan, 'lower'), [lights[0]]);
+  assert.deepEqual(visibleLamps(plan, 'lower', 'two'), [lights[1]]);
+  assert.deepEqual(visibleLamps(plan, 'upper'), [lights[2]]);
+  assert.equal(visibleLamps({ ...plan, demo: true }, 'lower').length, 3);
 });

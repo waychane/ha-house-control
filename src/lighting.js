@@ -159,3 +159,18 @@ export function makeStore({ model, demo }) {
     },
   };
 }
+
+// Filter first so a shared fixture remains accessible in each room.
+// Keep all anchors in the model for state updates and 3D picking.
+export function visibleLamps({ model, links, demo }, floor, room) {
+  const seen = new Set();
+  return model.lights.filter(lamp => {
+    if (floor && lamp.level && lamp.level !== floor) return false;
+    if (room && lamp.room !== room) return false;
+    if (demo) return true;
+    const entity = links.get(lamp.id);
+    if (!entity || seen.has(entity)) return false;
+    seen.add(entity);
+    return true;
+  });
+}

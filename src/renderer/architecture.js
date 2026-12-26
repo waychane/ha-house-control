@@ -319,7 +319,7 @@ function groundingShadow(floor, mats, depth) {
 export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, interiorCutHeight = null } = {}) {
   const group = new THREE.Group();
   const roomMeshes = [];
-  const wallGroups = []; // Exterior walls with outward normals for dynamic cutaway
+  const wallGroups = []; // Exterior orientation and interior elevation cutaways
 
   const { minX, minZ, maxX, maxZ } = floor.bounds;
 
@@ -400,6 +400,13 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
       outwardSign = dot >= 0 ? 1 : -1;
     }
 
+    // Keep real doorway gaps when the wall is lowered.
+    const cutHeight = isExterior ? CURB_HEIGHT : Math.min(.48, H);
+    function addCurb(start, end, height = cutHeight) {
+      const mesh = wallBox(start, end, 0, Math.min(height, cutHeight), t, wallMats);
+      if (mesh) curb.add(mesh);
+    }
+
     // Frameless glazing with a slim perimeter, leaving door hosts on the normal path.
     if (wall.kind === 'partition' && (wall.material === 'glass' || mats.customMap.get(wall.material)?.category === 'glass')
         && !openingsByWall.has(wall.id) && len > .1 && H > .1) {
@@ -433,10 +440,7 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
         if (a > cursor + 0.004) {
           const seg = wallBox(cursor, a, 0, H, t, wallMats);
           if (seg) tall.add(seg);
-          if (isExterior) {
-            const c = wallBox(cursor, a, 0, CURB_HEIGHT, t, wallMats);
-            if (c) curb.add(c);
-          }
+          addCurb(cursor, a);
         }
 
         // Sill wall below opening (for windows)
@@ -445,10 +449,7 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
         if (sill > 0.02) {
           const sillMesh = wallBox(a, b, 0, Math.min(sill, H), t, wallMats);
           if (sillMesh) tall.add(sillMesh);
-          if (isExterior) {
-            const c = wallBox(a, b, 0, Math.min(CURB_HEIGHT, sill), t, wallMats);
-            if (c) curb.add(c);
-          }
+          addCurb(a, b, sill);
         }
 
         // Lintel wall above opening
@@ -466,15 +467,18 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
       if (extEnd > cursor + 0.004) {
         const seg = wallBox(cursor, extEnd, 0, H, t, wallMats);
         if (seg) tall.add(seg);
-        if (isExterior) {
-          const c = wallBox(cursor, extEnd, 0, CURB_HEIGHT, t, wallMats);
-          if (c) curb.add(c);
-        }
+        addCurb(cursor, extEnd);
       }
     }
 
     curb.visible = false;
-    if (isExterior && wall.outwardNormal) {
+    if (!isExterior && curb.children.length && H > cutHeight) {
+      wallGroups.push({
+        interior: true, H, tall, curb, near: null, up: 1,
+        x: (wall.start[0] + wall.end[0] - minX - maxX) / 2,
+        z: (wall.start[1] + wall.end[1] - minZ - maxZ) / 2,
+      });
+    } else if (isExterior && wall.outwardNormal) {
       wallGroups.push({
         nx: wall.outwardNormal[0],
         nz: wall.outwardNormal[1],
@@ -491,7 +495,7 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
     const sunk = wg.up <= 0.001;
     wg.curb.visible = sunk;
     wg.tall.visible = !sunk;
-    const low = Math.min(1, CURB_HEIGHT / Math.max(0.2, wg.H));
+    const low = Math.min(1, (wg.interior ? .48 : CURB_HEIGHT) / Math.max(0.2, wg.H));
     const smooth = wg.up * wg.up * (3 - 2 * wg.up);
     wg.tall.scale.y = low + (1 - low) * smooth;
   }
@@ -499,15 +503,17 @@ export function buildFloorArchitecture(floor, mats, { isGroundFloor = true, inte
   return {
     group,
     roomMeshes,
-    setViewDirection(dx, dz, instant = false) {
+    setViewDirection(dx, dz, instant = false, elevation = 90) {
       for (const wg of wallGroups) {
-        const dot = wg.nx * dx + wg.nz * dz;
-        if (wg.near === null || instant) {
-          wg.near = dot > NEAR_THRESHOLD;
+        // Preserve the far side of the room and avoid flicker near thresholds.
+        const snap = wg.near === null || instant;
+        const bias = snap ? 0 : wg.near ? -1 : 1;
+        wg.near = wg.interior
+          ? elevation < 33 - bias * 2 && wg.x * dx + wg.z * dz > -.5 + bias * .15
+          : wg.nx * dx + wg.nz * dz > NEAR_THRESHOLD + bias * NEAR_HYSTERESIS;
+        if (snap) {
           wg.up = wg.near ? 0 : 1;
           applyWallPose(wg);
-        } else {
-          wg.near = dot > NEAR_THRESHOLD + (wg.near ? -NEAR_HYSTERESIS : NEAR_HYSTERESIS);
         }
       }
     },

@@ -265,7 +265,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     const c = box3.getCenter(new THREE.Vector3());
     computeBasis(rig.goal.az, rig.goal.el);
     const tanV = Math.tan(rad(camera.fov / 2)) * fill;
-    const tanH = tanV * Math.max(0.4, camera.aspect);
+    const tanH = tanV * camera.aspect;
     let dist = 2;
     for (let i = 0; i < 8; i++) {
       tmpV.set(i & 1 ? box3.max.x : box3.min.x, i & 2 ? box3.max.y : box3.min.y, i & 4 ? box3.max.z : box3.min.z).sub(c);
@@ -297,7 +297,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
     const a = rad(rig.az);
     if (viewMode !== 'top') {
       for (const { arch } of floorEntries.values()) {
-        arch.setViewDirection(Math.sin(a), Math.cos(a), instant);
+        arch.setViewDirection(Math.sin(a), Math.cos(a), instant, editable ? 90 : rig.el);
       }
     }
     const cur = activeFloor();
@@ -348,8 +348,13 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   function resize() {
     if (disposed) return;
     const rect = canvas.getBoundingClientRect();
-    const w = Math.max(1, Math.round(rect.width || canvas.width || 800));
-    const h = Math.max(1, Math.round(rect.height || canvas.height || 500));
+    // A hidden web view can briefly have zero CSS size during a fold.
+    // Its drawing buffer is in device pixels and must never be used as CSS input.
+    const w = Math.round(rect.width);
+    const h = Math.round(rect.height);
+    if (!w || !h || w !== width || h !== height) cancelGesture();
+    if (!w || !h) return;
+    needShadowUpdate = true;
     width = w;
     height = h;
     renderer.setPixelRatio(lowQuality ? 1 : Math.min(window.devicePixelRatio || 1, 2));
@@ -371,6 +376,18 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   let draggingFurniture = null;
   const pointers = new Map();
   let pinchStart = null;
+
+  function cancelGesture() {
+    pointers.clear();
+    pinchStart = drag = null;
+    if (draggingFurniture) {
+      draggingFurniture.node.position.copy(draggingFurniture.original);
+      draggingFurniture = null;
+      needShadowUpdate = true;
+      wake(2);
+    }
+    canvas.style.cursor = 'grab';
+  }
 
   function setRay(ev) {
     const r = canvas.getBoundingClientRect();
@@ -421,6 +438,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
             draggingFurniture = {
               id: selected.id,
               node,
+              original: node.position.clone(),
               offsetX: node.position.x - hitPt.x,
               offsetZ: node.position.z - hitPt.z,
               moved: false,
@@ -549,7 +567,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointercancel', onPointerUp);
+  canvas.addEventListener('pointercancel', cancelGesture);
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('contextmenu', onContextMenu);
   if (typeof document !== 'undefined') {
@@ -648,6 +666,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
 
     setEditable(flag) {
       editable = Boolean(flag);
+      wake(2);
       if (!editable && selected?.kind === 'furniture') {
         selected = null;
         updateSelectionVisual();
@@ -706,7 +725,7 @@ export function createFloorPlanScene(canvas, rawPlan, options = {}) {
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('pointercancel', cancelGesture);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('contextmenu', onContextMenu);
       if (typeof document !== 'undefined') {

@@ -13,12 +13,13 @@
  *    Home Assistant's built-in MCP Server / Assist, while keeping draft-first publish safety intact.
  */
 
+import { watchViewport } from './viewport.js';
 import studioCss from './studio.css';
 import { FLOOR_MATERIALS, THEMES, WALL_MATERIALS } from '../model/constants.js';
 import { exportPlanJSON } from '../importers/json.js';
 import { exportPlanYAML, parsePlanAuto } from '../importers/yaml.js';
 import { createFloorPlanScene } from '../renderer/scene.js';
-import { prepare, readLamp, command, makeStore } from '../lighting.js';
+import { prepare, readLamp, command, makeStore, visibleLamps } from '../lighting.js';
 import { glyph } from '../icons.js';
 import { CorrectionController } from './correction.js';
 import sample50 from '../../examples/plans/apt_50m2.json' with { type: 'json' };
@@ -53,13 +54,14 @@ const PANEL_EXTRA_CSS = `
 :host {
   display: block;
   height: 100vh;
-  height: 100dvh;
+  height: var(--hc-height, 100dvh);
   min-height: 0;
   min-width: 0;
   width: 100%;
   overflow: hidden;
   color: var(--text);
 }
+.rail-probe { position: absolute; inset: 0 auto auto 0; visibility: hidden; pointer-events: none; width: var(--rail-right); height: var(--rail-left); }
 .panel-root {
   container: panel / size;
   --rail-left: env(safe-area-inset-left, 0px);
@@ -389,7 +391,19 @@ const PANEL_EXTRA_CSS = `
   .topbar .brand { display: none; }
   .topbar select.ctrl { width: clamp(108px, 34cqw, 176px); min-width: 0; }
   .menu-btn { display: inline-flex; }
-  .topbar button, .room-chips button { min-height: 34px; padding: 4px 9px; flex: none; }
+  .topbar button, .room-chips button {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 36px; line-height: 1.2; padding: 0 9px; flex: none; margin: 0;
+  }
+  .topbar select.ctrl { height: 36px; margin: 0; padding-block: 0; }
+  .topbar svg { flex: none; pointer-events: none; }
+  .light-dock, .room-chips { width: 100%; }
+  .room-chips > button { flex-grow: 1; }
+  .light-dock { align-items: stretch; }
+  .light-pill { flex: 1 0 132px; max-width: none; }
+  .light-summary { align-self: center; }
+  .light-pill-btn { min-height: 36px; }
+  .light-dock:not(:has(input)) .light-pill-btn { flex: 1; }
   canvas#stage { min-height: 0; height: 0; flex: 1 1 0; }
   .bottom-dock { gap: 5px; padding-bottom: max(5px, env(safe-area-inset-bottom)); }
   .bottom-dock > div { min-width: 0; }
@@ -398,13 +412,14 @@ const PANEL_EXTRA_CSS = `
 @container scene (max-height: 460px) {
   .bottom-dock { flex-direction: row; }
   .bottom-dock:has(.light-dock:not([hidden])) #lightsToggle {
-    display: block; pointer-events: auto; flex: none; min-height: 36px;
+    display: inline-flex; align-items: center; justify-content: center; pointer-events: auto; flex: none; height: 36px;
   }
   .bottom-dock:not(.show-lights) .light-dock,
   .bottom-dock.show-lights:has(.light-dock:not([hidden])) .room-chips { display: none; }
   .light-summary { display: none; }
   .light-dock, .light-pill { padding: 3px; }
-  .topbar, .bottom-dock { padding-block: 2px; }
+  .topbar { padding-bottom: 2px; }
+  .bottom-dock { padding-top: 2px; }
 }
 
 .panel-root.host-inset { padding-inline: 0; }
@@ -413,27 +428,35 @@ const PANEL_EXTRA_CSS = `
   .has-rail #railMode { display: inline-flex; }
 }
 #moreTools, .short-label { display: none; }
-@container scene (max-width: 700px) {
+@container scene (max-width: 1050px) {
   .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; overflow: visible; gap: 4px; }
   .topbar .pill-group { min-width: 0; gap: 2px; }
   .topbar button { padding-inline: 7px; min-width: 34px; }
   .topbar select.ctrl { flex: 1; width: 0; padding-inline: 4px; max-width: none; }
   .topbar .long-label { display: none; }
   .topbar .short-label { display: inline; }
-  #moreTools { display: block; background: var(--panel); font-size: 17px; }
+  #moreTools { display: inline-flex; background: var(--panel); font-size: 15px; height: 42px; width: 42px; border: 1px solid var(--border); border-radius: 14px; }
   #extraTools {
     display: none; position: absolute; top: 100%; right: 6px;
     padding: 6px; width: min(290px, 96%); flex-wrap: wrap;
     max-height: 65cqh; overflow-y: auto;
   }
   #moreTools[aria-expanded="true"] + #extraTools { display: flex; }
-  .room-chips, .light-dock { width: 100%; }
-  .light-pill { min-width: 0; flex: 0 0 max(118px, calc((100% - 82px) / 2)); }
+  .topbar { position: relative; inset: auto; z-index: 11; }
+}
+@container scene (max-width: 700px) {
+  .light-pill { min-width: 0; flex: 0 0 max(96px, calc((100% - 82px) / 2)); }
   .light-summary { width: 66px; text-align: center; padding: 0; }
-  .topbar { position: relative; inset: auto; }
+  .light-dock .light-pill:last-child:nth-child(2) { flex-grow: 1; }
 }
 @container scene (max-width: 350px) {
   .topbar button { padding-inline: 4px; min-width: 30px; }
+  #moreTools { width: 34px; }
+  .topbar, .bottom-dock { padding-inline: 3px; }
+  .topbar { gap: 2px; }
+  .light-summary { width: 54px; font-size: 10px; }
+  .light-pill { padding-inline: 5px; flex-basis: calc((100% - 70px) / 2); }
+  .light-pill-btn { gap: 4px; }
 }
 
 `;
@@ -498,6 +521,12 @@ class HouseControlPanel extends HTMLElement {
     }
   }
 
+  get narrow() { return this._narrow; }
+  set narrow(value) {
+    this._narrow = value;
+    this._viewportWatch?.settle();
+  }
+
   set route(route) {
     this._route = route;
     if (this._initialized) this._applyUrlIntent();
@@ -508,9 +537,8 @@ class HouseControlPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
-    this._panelObserver?.disconnect();
-    window.removeEventListener('resize', this._syncInsets);
-    window.visualViewport?.removeEventListener('resize', this._syncInsets);
+    this._viewportWatch?.dispose();
+    this._viewportWatch = null;
     if (this._unsubEvent) {
       this._unsubEvent();
       this._unsubEvent = null;
@@ -584,11 +612,12 @@ class HouseControlPanel extends HTMLElement {
     const root = this.shadowRoot;
     root.innerHTML = `<style>${studioCss}\n${PANEL_EXTRA_CSS}</style>
     <div class="panel-root" id="panelRoot" data-theme="natural">
+      <div class="rail-probe" aria-hidden="true"></div>
       <div class="app mode-${this._mode}" id="appShell">
         <main class="viewport">
           <div class="topbar">
             <div class="pill-group">
-              <button class="btn menu-btn" id="haMenuBtn" type="button" aria-label="Menu">☰</button>
+              <button class="btn menu-btn" id="haMenuBtn" type="button" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4H16M2 9H16M2 14H16" stroke="currentColor" stroke-width="1.6"/></svg></button>
               <div class="brand">House Control <small id="brandMode"></small></div>
               <select class="ctrl" id="planSelect" aria-label="Plan"></select>
               <button class="draft-pill" id="draftIndicator" type="button" hidden><span class="long-label">${this._tr('有未发布草稿', 'Unpublished Draft')}</span><span class="short-label">${this._tr('草稿', 'Draft')}</span></button>
@@ -599,7 +628,7 @@ class HouseControlPanel extends HTMLElement {
               <button class="btn" id="viewTopBtn" type="button"><span class="long-label">${this._tr('俯视图', 'Top')}</span><span class="short-label">${this._tr('俯视', 'Top')}</span></button>
               <button class="btn" id="resetCamBtn" type="button">${this._tr('重置', 'Reset')}</button>
             </div>
-            <button class="btn" id="moreTools" type="button" aria-controls="extraTools" aria-expanded="false" aria-label="${this._tr('更多工具', 'More tools')}">•••</button>
+            <button class="btn" id="moreTools" type="button" aria-controls="extraTools" aria-expanded="false" aria-label="${this._tr('更多工具', 'More tools')}"><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/></svg></button>
             <div class="pill-group" id="extraTools">
               <button class="btn active" data-theme-btn="natural" type="button">${this._tr('自然', 'Natural')}</button>
               <button class="btn" data-theme-btn="architectural" type="button">${this._tr('纯白', 'White')}</button>
@@ -713,26 +742,7 @@ class HouseControlPanel extends HTMLElement {
       setRail(manual);
       try { localStorage.setItem(railKey, String(manual)); } catch {}
     };
-    this._syncInsets = () => {
-      const rect = this.getBoundingClientRect();
-      const width = document.documentElement.clientWidth;
-      // A native host may already exclude a side rail from the web view.
-      // Only credit a screen gap when it matches a reported inset.
-      const style = getComputedStyle(panel);
-      const gap = Math.max(0, window.screen.width - width);
-      const inset = (side) => parseFloat(style.getPropertyValue('--rail-' + side)) || 0;
-      panel.classList.toggle('has-rail', inset('left') > 0 || inset('right') > 0);
-      for (const [side, margin] of [['left', rect.left], ['right', width - rect.right]]) {
-        const rail = inset(side);
-        const reserved = rail > 0 && Math.abs(gap - rail) <= 2 && Math.abs((window.visualViewport?.scale ?? 1) - 1) < 0.01 ? rail : 0;
-        panel.style.setProperty('--hc-' + side, Math.max(0, margin + reserved) + 'px');
-      }
-    };
-    this._panelObserver = new ResizeObserver(this._syncInsets);
-    this._panelObserver.observe(this);
-    window.addEventListener('resize', this._syncInsets);
-    window.visualViewport?.addEventListener('resize', this._syncInsets);
-    this._syncInsets();
+    this._viewportWatch = watchViewport(this, panel, () => this._scene?.resize());
     this._wireTopbar();
     this._updateTopbarState();
 
@@ -812,7 +822,7 @@ class HouseControlPanel extends HTMLElement {
     const close = () => more.setAttribute('aria-expanded', 'false');
     more.onclick = () => more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true'));
     r.getElementById('appShell').addEventListener('click', (event) => {
-      if (event.target !== more) close();
+      if (!more.contains(event.target)) close();
     });
     more.closest('.topbar').onkeydown = (event) => {
       if (event.key === 'Escape') { close(); more.focus(); }
@@ -943,12 +953,7 @@ class HouseControlPanel extends HTMLElement {
     }
     const { model, links, demo } = this._lightPlan;
     const floorId = this._scene?.floorId || model.levels[0]?.id;
-    const visibleLights = model.lights.filter((lamp) => {
-      if (!demo && !links.has(lamp.id)) return false;
-      if (floorId && lamp.level && lamp.level !== floorId) return false;
-      if (this._focusedRoomId && lamp.room !== this._focusedRoomId) return false;
-      return true;
-    });
+    const visibleLights = visibleLamps(this._lightPlan, floorId, this._focusedRoomId);
 
     if (!visibleLights.length) {
       dock.hidden = true;
