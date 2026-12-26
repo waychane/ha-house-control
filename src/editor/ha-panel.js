@@ -62,6 +62,11 @@ const PANEL_EXTRA_CSS = `
 }
 .panel-root {
   container: panel / size;
+  --rail-left: env(safe-area-inset-left, 0px);
+  --rail-right: env(safe-area-inset-right, 0px);
+  /* Apply only the part of a system rail that still overlaps HA. */
+  padding-left: max(0px, calc(var(--rail-left) - var(--hc-left, 0px)));
+  padding-right: max(0px, calc(var(--rail-right) - var(--hc-right, 0px)));
   height: 100%;
   width: 100%;
   overflow: hidden;
@@ -369,7 +374,7 @@ const PANEL_EXTRA_CSS = `
     position: static;
     flex: none;
     min-width: 0;
-    padding: 5px max(6px, env(safe-area-inset-right)) 5px max(6px, env(safe-area-inset-left));
+    padding: 5px 6px;
   }
   .topbar {
     padding-top: max(5px, env(safe-area-inset-top));
@@ -400,6 +405,35 @@ const PANEL_EXTRA_CSS = `
   .light-summary { display: none; }
   .light-dock, .light-pill { padding: 3px; }
   .topbar, .bottom-dock { padding-block: 2px; }
+}
+
+.panel-root.host-inset { padding-inline: 0; }
+#railMode { display: none; }
+@container scene (max-width: 1200px) {
+  .has-rail #railMode { display: inline-flex; }
+}
+#moreTools, .short-label { display: none; }
+@container scene (max-width: 700px) {
+  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; overflow: visible; gap: 4px; }
+  .topbar .pill-group { min-width: 0; gap: 2px; }
+  .topbar button { padding-inline: 7px; min-width: 34px; }
+  .topbar select.ctrl { flex: 1; width: 0; padding-inline: 4px; max-width: none; }
+  .topbar .long-label { display: none; }
+  .topbar .short-label { display: inline; }
+  #moreTools { display: block; background: var(--panel); font-size: 17px; }
+  #extraTools {
+    display: none; position: absolute; top: 100%; right: 6px;
+    padding: 6px; width: min(290px, 96%); flex-wrap: wrap;
+    max-height: 65cqh; overflow-y: auto;
+  }
+  #moreTools[aria-expanded="true"] + #extraTools { display: flex; }
+  .room-chips, .light-dock { width: 100%; }
+  .light-pill { min-width: 0; flex: 0 0 max(118px, calc((100% - 82px) / 2)); }
+  .light-summary { width: 66px; text-align: center; padding: 0; }
+  .topbar { position: relative; inset: auto; }
+}
+@container scene (max-width: 350px) {
+  .topbar button { padding-inline: 4px; min-width: 30px; }
 }
 
 `;
@@ -474,6 +508,9 @@ class HouseControlPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._panelObserver?.disconnect();
+    window.removeEventListener('resize', this._syncInsets);
+    window.visualViewport?.removeEventListener('resize', this._syncInsets);
     if (this._unsubEvent) {
       this._unsubEvent();
       this._unsubEvent = null;
@@ -554,18 +591,20 @@ class HouseControlPanel extends HTMLElement {
               <button class="btn menu-btn" id="haMenuBtn" type="button" aria-label="Menu">☰</button>
               <div class="brand">House Control <small id="brandMode"></small></div>
               <select class="ctrl" id="planSelect" aria-label="Plan"></select>
-              <button class="draft-pill" id="draftIndicator" type="button" hidden>${this._tr('有未发布草稿', 'Unpublished Draft')}</button>
+              <button class="draft-pill" id="draftIndicator" type="button" hidden><span class="long-label">${this._tr('有未发布草稿', 'Unpublished Draft')}</span><span class="short-label">${this._tr('草稿', 'Draft')}</span></button>
               <button class="btn" id="newPlanBtn" type="button" hidden>+ ${this._tr('新建', 'New')}</button>
             </div>
             <div class="pill-group">
-              <button class="btn active" id="viewIsoBtn" type="button">${this._tr('3D 斜俯视', '3D')}</button>
-              <button class="btn" id="viewTopBtn" type="button">${this._tr('俯视图', 'Top')}</button>
+              <button class="btn active" id="viewIsoBtn" type="button"><span class="long-label">${this._tr('3D 斜俯视', '3D')}</span><span class="short-label">3D</span></button>
+              <button class="btn" id="viewTopBtn" type="button"><span class="long-label">${this._tr('俯视图', 'Top')}</span><span class="short-label">${this._tr('俯视', 'Top')}</span></button>
               <button class="btn" id="resetCamBtn" type="button">${this._tr('重置', 'Reset')}</button>
             </div>
-            <div class="pill-group">
+            <button class="btn" id="moreTools" type="button" aria-controls="extraTools" aria-expanded="false" aria-label="${this._tr('更多工具', 'More tools')}">•••</button>
+            <div class="pill-group" id="extraTools">
               <button class="btn active" data-theme-btn="natural" type="button">${this._tr('自然', 'Natural')}</button>
               <button class="btn" data-theme-btn="architectural" type="button">${this._tr('纯白', 'White')}</button>
               <button class="btn" data-theme-btn="night" type="button">${this._tr('夜间', 'Night')}</button>
+              <button class="btn" id="railMode" type="button"></button>
               <button class="btn" id="lowQBtn" type="button" hidden>${this._tr('省电', 'Low-Q')}</button>
               <button class="btn" id="copyPromptBtn" type="button" hidden>${this._tr('复制 AI 提示词', 'Copy AI Prompt')}</button>
               <button class="btn primary" id="enterEditBtn" type="button">${this._tr('✎ 编辑户型', '✎ Edit')}</button>
@@ -658,6 +697,42 @@ class HouseControlPanel extends HTMLElement {
       root.getElementById('webglFallback').hidden = false;
     }
 
+    const panel = root.getElementById('panelRoot');
+    const railMode = root.getElementById('railMode');
+    const railKey = 'house-control:host-inset';
+    const setRail = (hostInset) => {
+      panel.classList.toggle('host-inset', hostInset);
+      railMode.setAttribute('aria-pressed', String(hostInset));
+      railMode.textContent = hostInset ? this._tr('侧栏：由系统预留', 'Rail: system') : this._tr('侧栏：自动', 'Rail: auto');
+    };
+    let manual = false;
+    try { manual = localStorage.getItem(railKey) === 'true'; } catch {}
+    setRail(manual);
+    railMode.onclick = () => {
+      manual = !manual;
+      setRail(manual);
+      try { localStorage.setItem(railKey, String(manual)); } catch {}
+    };
+    this._syncInsets = () => {
+      const rect = this.getBoundingClientRect();
+      const width = document.documentElement.clientWidth;
+      // A native host may already exclude a side rail from the web view.
+      // Only credit a screen gap when it matches a reported inset.
+      const style = getComputedStyle(panel);
+      const gap = Math.max(0, window.screen.width - width);
+      const inset = (side) => parseFloat(style.getPropertyValue('--rail-' + side)) || 0;
+      panel.classList.toggle('has-rail', inset('left') > 0 || inset('right') > 0);
+      for (const [side, margin] of [['left', rect.left], ['right', width - rect.right]]) {
+        const rail = inset(side);
+        const reserved = rail > 0 && Math.abs(gap - rail) <= 2 && Math.abs((window.visualViewport?.scale ?? 1) - 1) < 0.01 ? rail : 0;
+        panel.style.setProperty('--hc-' + side, Math.max(0, margin + reserved) + 'px');
+      }
+    };
+    this._panelObserver = new ResizeObserver(this._syncInsets);
+    this._panelObserver.observe(this);
+    window.addEventListener('resize', this._syncInsets);
+    window.visualViewport?.addEventListener('resize', this._syncInsets);
+    this._syncInsets();
     this._wireTopbar();
     this._updateTopbarState();
 
@@ -733,12 +808,22 @@ class HouseControlPanel extends HTMLElement {
 
   _wireTopbar() {
     const r = this.shadowRoot;
+    const more = r.getElementById('moreTools');
+    const close = () => more.setAttribute('aria-expanded', 'false');
+    more.onclick = () => more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true'));
+    r.getElementById('appShell').addEventListener('click', (event) => {
+      if (event.target !== more) close();
+    });
+    more.closest('.topbar').onkeydown = (event) => {
+      if (event.key === 'Escape') { close(); more.focus(); }
+    };
     const toggle = r.getElementById('lightsToggle');
     toggle.onclick = () => {
       const open = toggle.parentElement.classList.toggle('show-lights');
       toggle.setAttribute('aria-expanded', String(open));
       toggle.textContent = open ? this._tr('房间', 'Rooms') : this._tr('灯光', 'Lights');
     };
+    r.getElementById('extraTools').prepend(r.getElementById('newPlanBtn'));
     r.getElementById('haMenuBtn').onclick = () => {
       this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true }));
     };
@@ -1178,7 +1263,10 @@ class HouseControlPanel extends HTMLElement {
     sel.replaceChildren();
     for (const p of this._plans) {
       const tag = p.hasDraft ? (p.hasPublished ? ' [草稿]' : ' [新草稿]') : '';
-      sel.add(new Option(`${p.name} (${p.id})${tag}`, p.id));
+      const fullName = `${p.name} (${p.id})${tag}`;
+      const option = new Option(this._plans.length === 1 ? p.name || p.id : fullName, p.id);
+      option.title = fullName;
+      sel.add(option);
     }
     for (const [k, t] of Object.entries(BUILTIN_TEMPLATES)) {
       sel.add(new Option(t.label, `template:${k}`));
